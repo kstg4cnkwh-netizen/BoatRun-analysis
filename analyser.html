@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_13">
+<meta name="br-build" content="Analyser_261130_14">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13832,6 +13832,22 @@ const TREND_BAND_W = 2, TREND_BAND_MIN = 14, TREND_BAND_MAX = 40, TREND_MIN_STRO
 const TREND_COLS = ['#2e86de', '#8e44ad', '#e67e22', '#00acc1', '#c2185b', '#3949ab', '#d4ac0d', '#5d6d7e', '#ff7043', '#6d4c41', '#26a69a', '#f06292', '#7e57c2'];
 const TR_FROM_SPEED = { dps: 1, epower: 1, watts: 1, cdelta: 1 };
 const TR_SKIP = { hr: 1 };
+/* 30 Nov: CATCH TIMING is scored on each stroke's own speed curve - too noisy stroke
+   to stroke, and built from the same curve as speed, so the within-session 5-stroke
+   comparison read backwards ("faster with lower"). It is compared session to session
+   instead: each session's average in each 2-spm rate band against its speed in that
+   band (so rate is still held equal), pooled over the bands. Needs 3+ sessions. */
+const TR_BETWEEN = { ctime: 1 }, TR_BETWEEN_MIN = 3;
+function trBetween(dl, k) {
+  const byB = {};
+  dl.forEach(d => { Object.keys(d.b || {}).forEach(b => { const m = d.b[b].m || {}; const x = m[k], v = m.pace; if (isFinite(x) && isFinite(v)) (byB[b] || (byB[b] = [])).push({ x, v, d }); }); });
+  let sxx = 0, svv = 0, sxv = 0, n = 0, nb = 0; const ses = new Set();
+  Object.values(byB).forEach(a => { if (a.length < 2) return; nb++;
+    const mx = a.reduce((q, p) => q + p.x, 0) / a.length, mv = a.reduce((q, p) => q + p.v, 0) / a.length;
+    a.forEach(p => { sxx += (p.x - mx) ** 2; svv += (p.v - mv) ** 2; sxv += (p.x - mx) * (p.v - mv); n++; ses.add(p.d); }); });
+  if (ses.size < TR_BETWEEN_MIN || !(sxx > 0 && svv > 0)) return null;
+  return { sxx, svv, sxv, dof: Math.max(1, n - nb - 1), ses: ses.size, neg: 0, between: 1 };
+}
 const _trR = (v, d) => (v == null || !isFinite(v)) ? EM : (+v).toFixed(d);
 function trMetrics() { return METRIC_DEFS.filter(m => !TR_SKIP[m.k] && !ERG_ONLY_KEYS.includes(m.k)); }
 let _trDB = null, _trSaveT = null;
@@ -13954,6 +13970,8 @@ function trFocus(g) {
     Object.keys(d.c).forEach(k => { const c = d.c[k], o = out[k] || (out[k] = { sxx: 0, svv: 0, sxv: 0, dof: 0, ses: 0, neg: 0 }); o.sxx += c.sxx; o.svv += c.svv; o.sxv += c.sxv; o.dof += Math.max(0, c.n - c.k - 1); o.ses++; o.neg += c.neg ? 1 : 0; any = true; });
     if (any) ses++;
   });
+  { const dl = (files || []).filter(f => !/_ERG(?:_|\.)/.test(f.name) && trGroupOfName(f.name) === g).map(f => db[f.id]).filter(d => d && d.v === TREND_V && !d.erg);
+    Object.keys(TR_BETWEEN).forEach(k => { const b = trBetween(dl, k); if (b) out[k] = b; else delete out[k]; }); }
   const picks = [];
   Object.keys(out).forEach(k => {
     if (TR_FROM_SPEED[k] || TR_FOCUS_SKIP[k]) return;
@@ -14745,6 +14763,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
         o.sxx += c.sxx; o.svv += c.svv; o.sxv += c.sxv; o.dof += Math.max(0, c.n - c.k - 1); o.ses++; o.neg += c.neg ? 1 : 0;
       });
     });
+    { const dl = digs().map(x => x.d); Object.keys(TR_BETWEEN).forEach(k => { const b = trBetween(dl, k); if (b) out[k] = b; else delete out[k]; }); }
     Object.values(out).forEach(o => { o.r = (o.sxx > 0 && o.svv > 0) ? o.sxv / Math.sqrt(o.sxx * o.svv) : NaN; o.neg = o.neg * 2 > o.ses; });
     return out;
   }
@@ -14786,7 +14805,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
         return '<span style="color:' + (better ? '#27ae60' : '#e74c3c') + ';font-weight:700;">' + (up ? '▲' : '▼') + ' ' + (better ? 'improving' : 'slipping') + '</span><div style="font-size:9px;color:var(--muted);">' + word + '</div>';
       };
       const bar = (rv, col) => { const w = Math.round(Math.min(1, Math.abs(rv)) * 90); return '<div style="width:90px;height:9px;background:var(--s3);border-radius:5px;overflow:hidden;"><div style="height:9px;background:' + col + ';width:' + w + 'px;"></div></div>'; };
-      let h = '<div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin-bottom:8px;">What makes this boat go faster, pooled over the steady rowing in every analysed session: 5-stroke averages compared <b>within each session</b>, adjusted for stroke rate, boat heading and time (wind and tide). <b>Trend</b> says whether each metric has moved the way that goes with a faster boat. Tap a metric for its chart; tap the name for its definition.</div>'
+      let h = '<div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin-bottom:8px;">What makes this boat go faster, pooled over the steady rowing in every analysed session: 5-stroke averages compared <b>within each session</b>, adjusted for stroke rate, boat heading and time (wind and tide). Catch Timing is too noisy stroke to stroke, so it is compared session to session at the same rate. <b>Trend</b> says whether each metric has moved the way that goes with a faster boat. Tap a metric for its chart; tap the name for its definition.</div>'
         + '<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="text-align:left;border-bottom:2px solid var(--border);"><th style="padding:6px 4px;">Metric</th><th style="text-align:center;">r</th><th>Strength</th><th>Faster with</th><th>Trend</th></tr></thead><tbody>';
       rows.forEach(x => {
         const on = ui.k === x.m.k, fs = TR_FROM_SPEED[x.m.k];
@@ -14798,7 +14817,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
           fC = '<td>' + (c.t === 'noise' || c.t === 'n/a' ? '<span style="color:var(--muted);">no clear effect</span>' : '<b>' + (x.o.neg ? (x.o.r > 0 ? 'less negative' : 'more negative') : (x.o.r > 0 ? 'higher' : 'lower')) + '</b>') + '</td>';
         }
         h += '<tr data-k="' + x.m.k + '" style="cursor:pointer;border-bottom:1px solid var(--border);' + (on ? 'background:var(--s2);' : '') + (fs ? 'opacity:.6;' : '') + '">'
-          + '<td style="padding:6px 4px;"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:' + x.m.c + ';margin-right:6px;"></span><span class="_tr_name" data-k="' + x.m.k + '" style="text-decoration:underline dotted;">' + esc(x.m.l) + '</span>' + (fs ? ' <span style="font-size:9px;color:var(--muted);">(built from speed)</span>' : '') + (x.o ? '<div style="font-size:9px;color:var(--muted);">' + x.o.ses + ' session' + (x.o.ses === 1 ? '' : 's') + '</div>' : '') + '</td>'
+          + '<td style="padding:6px 4px;"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:' + x.m.c + ';margin-right:6px;"></span><span class="_tr_name" data-k="' + x.m.k + '" style="text-decoration:underline dotted;">' + esc(x.m.l) + '</span>' + (fs ? ' <span style="font-size:9px;color:var(--muted);">(built from speed)</span>' : '') + (x.o && x.o.between ? ' <span style="font-size:9px;color:var(--muted);">(session to session)</span>' : '') + (x.o ? '<div style="font-size:9px;color:var(--muted);">' + x.o.ses + ' session' + (x.o.ses === 1 ? '' : 's') + '</div>' : '') + '</td>'
           + rC + sC + fC + '<td>' + trTxt(x) + '</td></tr>';
       });
       h += '</tbody></table>';
