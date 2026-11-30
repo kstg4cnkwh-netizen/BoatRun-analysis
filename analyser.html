@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261129_01">
+<meta name="br-build" content="Analyser_261130_06">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -5440,7 +5440,10 @@ function crsADraw(){
       _crsAFg.clearLayers();const all=[];
       items.filter(it=>_crsAArea==='all'||it.area===_crsAArea).forEach(it=>{const p=crsAPts(it.sec);p.forEach(q=>all.push(q));
         L.polyline(p,{color:'#ff2fd0',weight:4,opacity:.9}).bindTooltip(String(it.sec.name||'Course')).addTo(_crsAFg);
-        L.circleMarker(p[0],{radius:7,color:'#fff',weight:2,fillColor:crsASaved(it.sec)?'#27ae60':'#fc4c02',fillOpacity:1}).bindTooltip(String(it.sec.name||'Course')).addTo(_crsAFg);});
+        /* 30 Nov: green start, red finish (as on the app's map); was one orange/green dot at the start only. */
+        const _nm=String(it.sec.name||'Course')+(crsASaved(it.sec)?' (in your Sectors)':'');
+        if(p.length>1)L.circleMarker(p[p.length-1],{radius:7,color:'#fff',weight:2,fillColor:'#e74c3c',fillOpacity:1}).bindTooltip(_nm+' \u00b7 finish').addTo(_crsAFg);
+        L.circleMarker(p[0],{radius:7,color:'#fff',weight:2,fillColor:'#27ae60',fillOpacity:1}).bindTooltip(_nm+' \u00b7 start').addTo(_crsAFg);});
       lines.filter(c=>_crsAArea==='all'||c.area===_crsAArea).forEach(c=>{const p=navCleanPts(c.line);p.forEach(q=>all.push(q));
         if(navMode(c.line)==='hazard'){p.length===1?L.circleMarker(p[0],{radius:6,color:'#ff9500',weight:2,fillColor:'#ff9500',fillOpacity:.7}).addTo(_crsAFg):L.polyline(p,{color:'#ff9500',weight:4}).addTo(_crsAFg);}
         else L.polyline(p,{color:navColor(c.line),weight:3,opacity:.9,dashArray:navMode(c.line)==='lane'?null:'10 7'}).addTo(_crsAFg);});
@@ -5959,10 +5962,31 @@ function crsMiniDraw(){
     });
     /* 21 Nov: stay on the whole world - no zooming in to the courses */
     /* 21 Nov: show every course, like the courses browser, but never closer than zoom 3 */
-    const crsWorld=()=>{try{_crsMini.invalidateSize();
-      if(pts.length){_crsMini.fitBounds(L.latLngBounds(pts),{padding:[16,16],maxZoom:3,animate:false});}
-      else{const w=_crsMini.getSize().x||300;_crsMini.setView([5,150],Math.max(0,Math.log2(w/256)),{animate:false});}}catch(e){}};
+    /* 30 Nov: it opened zoomed in on North Africa. Two causes: (1) fitting while the
+       card still had no size gave the closest zoom (3) on the middle of the courses;
+       (2) courses on several continents average out near Africa. Now: wait until the
+       map has a size (and refit whenever it changes), and when the courses spread
+       across the world, show the whole world centred on where most of them are. */
+    const crsWorld=()=>{try{
+      if(!_crsMini||_crsMini.getContainer()!==el)return;
+      _crsMini.invalidateSize();
+      const sz=_crsMini.getSize();if(sz.x<20||sz.y<20)return;
+      const wz=Math.max(-1,Math.log2(sz.x/256));
+      if(!pts.length){_crsMini.setView([5,150],wz,{animate:false});return;}
+      const lons=pts.map(p=>p[1]),lats=pts.map(p=>p[0]);
+      let sx=0,sy=0;lons.forEach(l=>{sx+=Math.cos(l*Math.PI/180);sy+=Math.sin(l*Math.PI/180);});
+      const cLon=Math.atan2(sy,sx)*180/Math.PI;
+      const rel=lons.map(l=>((l-cLon+540)%360)-180),span=Math.max(...rel)-Math.min(...rel);
+      if(span>90){
+        const cLat=Math.max(-40,Math.min(40,lats.reduce((a,b)=>a+b,0)/lats.length));
+        _crsMini.setView([cLat,cLon],wz,{animate:false});
+      }else _crsMini.fitBounds(L.latLngBounds(pts),{padding:[16,16],maxZoom:3,animate:false});
+    }catch(e){}};
     crsWorld();setTimeout(crsWorld,120);
+    try{
+      if(window._crsMiniRO)window._crsMiniRO.disconnect();
+      if(typeof ResizeObserver!=='undefined'){let _lw=0,_lh=0;window._crsMiniRO=new ResizeObserver(en=>{const r=en[0]&&en[0].contentRect;if(!r)return;if(Math.abs(r.width-_lw)<2&&Math.abs(r.height-_lh)<2)return;_lw=r.width;_lh=r.height;crsWorld();});window._crsMiniRO.observe(el);}
+    }catch(e){}
   }catch(e){}
 }
 function renderStartSectors(){
@@ -15279,6 +15303,14 @@ function _wktParseTime(t){
   const v=p.reduce((a,x)=>a*60+x,0);return v>0?Math.round(v):null;
 }
 function _wktNewStepId(){return 's'+Date.now()+Math.floor(Math.random()*1000);}
+/* Sector work steps (Metrics 261129_08): mode 'sector', sectorId, optional standing. */
+/* SECTOR WORKOUTS SWITCH: false hides Race a Sector and the SECTOR step button
+   until Metrics 1.3.6 (which runs sector steps) is live in the App Store.
+   Set to true then. Workouts already holding sector steps still show and edit. */
+const WKT_SECTOR_ON=false;
+function _aSecList(){try{return SECTORS_DB.filter(x=>x&&x.id&&!x.deleted&&!x.sq);}catch(e){return [];}}
+function _aSecName(s){let n='Sector';try{const x=SECTORS_DB.find(z=>z&&z.id===s.sectorId);if(x)n=x.name;}catch(e){}return n+(s&&s.standing?' (standing)':'');}
+function _aSecSet(s,id){const L=_aSecList();if(!id||!L.some(x=>x.id===id))id=L.length?L[0].id:(s.sectorId||'');s.sectorId=id;const x=L.find(z=>z.id===id);if(x)s.value=Math.round(x.distance||0);delete s.startWhenRowing;}
 function _wktStepTxt(s){
   if(!s)return '';
   if(s.type==='repeat')return (s.count||1)+'× ['+(s.steps||[]).map(_wktStepTxt).join(', ')+']'+(s.skipLastRest?' (no last rest)':'');
@@ -15286,6 +15318,7 @@ function _wktStepTxt(s){
   let v='open';
   if(s.mode==='time')v=_wktFmtTime(s.value);
   else if(s.mode==='distance')v=(s.value||0)+'m';
+  else if(s.mode==='sector')v=_aSecName(s);
   let x=T+' '+v;
   if(s.targetRate)x+=' @'+s.targetRate;
   if(s.targetPace!=null)x+=' '+_wktFmtTime(s.targetPace)+'/500m';
@@ -15303,6 +15336,7 @@ function _wktSummaryLine(w){
       if(!(st[st.length-1]&&st[st.length-1].type==='cooldown'))st.push({type:'cooldown',mode:'open'});
     }
     const fv=s=>{
+      if(s&&s.mode==='sector')return _aSecName(s);
       if(!s||s.mode==='open'||!(s.value>0))return'';
       if(s.mode==='time')return _wktFmtTime(s.value);
       if(s.mode==='calorie')return s.value+'cal';
@@ -15381,7 +15415,7 @@ window.showWorkoutsModal=function(opts){
   /* ── Read-only rows, as in Metrics' compact workout view ───────────────── */
   const viewRow=(s,inner)=>{
     const open=s.mode==='open';
-    const val=open?(s.type==='cooldown'?'Press STOP to finish':'Press LAP when ready'):(s.mode==='time'?valTxt(s):valTxt(s)+' m');
+    const val=open?(s.type==='cooldown'?'Press STOP to finish':'Press LAP when ready'):s.mode==='sector'?'Sector: '+esc(_aSecName(s)):(s.mode==='time'?valTxt(s):valTxt(s)+' m');
     const tgt=s.type==='work'?tgtTxt(s):'';
     return '<div class="step-row" style="'+(inner?'padding-left:8px;':'')+'">'
       +'<div class="step-check" style="visibility:hidden;border-color:transparent;"></div>'
@@ -15451,6 +15485,7 @@ window.showWorkoutsModal=function(opts){
           +'<button class="mode-toggle-btn'+(s.mode==='time'?' sel':'')+'" data-a="mode" data-m="time" data-p="'+p+'">TIME</button>'
           +'<button class="mode-toggle-btn'+(s.mode==='distance'?' sel':'')+'" data-a="mode" data-m="distance" data-p="'+p+'">DIST</button>'
           +(s.type==='rest'&&!isErgW(edit)?'<button class="mode-toggle-btn'+(open?' sel':'')+'" data-a="mode" data-m="open" data-p="'+p+'">LAP</button>':'')
+          +(s.type==='work'&&!isErgW(edit)&&((WKT_SECTOR_ON&&_aSecList().length)||s.mode==='sector')?'<button class="mode-toggle-btn'+(s.mode==='sector'?' sel':'')+'" data-a="mode" data-m="sector" data-p="'+p+'">SECTOR</button>':'')
           +'</div>')
       +(top&&!locked&&!(isFirst&&isLast)
         ?'<span class="step-grip" title="Drag to re-order">&#10303;</span>'
@@ -15458,6 +15493,12 @@ window.showWorkoutsModal=function(opts){
       +(locked?'':'<button class="step-del" data-a="del" data-p="'+p+'">&#215;</button>')
       +(open
         ?'<div class="step-val-row"><span style="font-size:14px;color:#bbb;">'+(s.type==='cooldown'?'Press STOP to finish':'Press LAP when ready')+'</span></div>'
+        :s.mode==='sector'
+        ?'<div class="step-val-row"><select class="step-val-input" style="flex:1;text-align:left;font-size:16px;" data-sec="'+p+'">'
+          +(_aSecList().some(x=>x.id===s.sectorId)?'':'<option value="'+esc(s.sectorId||'')+'" selected>'+esc(_aSecName(s))+' (not found)</option>')
+          +_aSecList().map(x=>'<option value="'+esc(x.id)+'"'+(x.id===s.sectorId?' selected':'')+'>'+esc(x.name)+' · '+Math.round(x.distance||0)+' m</option>').join('')
+          +'</select></div>'
+          +'<div class="step-val-row"><label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#1a5276;"><input type="checkbox" data-stand="'+p+'"'+(s.standing?' checked':'')+' style="width:20px;height:20px;">Standing start (timed from first stroke)</label></div>'
         :'<div class="step-val-row">'
           +'<button class="stepper-btn" style="width:44px;height:44px;font-size:25px;flex-shrink:0;" data-a="adj" data-d="-1" data-p="'+p+'">&#8722;</button>'
           +'<input class="step-val-input" type="text" inputmode="'+(s.mode==='time'?'text':'numeric')+'" value="'+valTxt(s)+'" data-v="'+p+'">'
@@ -15586,6 +15627,7 @@ window.showWorkoutsModal=function(opts){
       +qi('const','Intervals','Same work + rest, repeated')
       +qi('var','Variable Intervals','Different work/rest each rep')
       +(newVenue==='water'?qi('race','Race Plan','Target pace and rate for each split, ahead/behind live'):'')
+      +(newVenue==='water'&&WKT_SECTOR_ON?qi('sector','Race a Sector','A saved sector, standing or running start'):'')
       +qi('custom','Custom','Build it step by step')
       +'<div class="wkt-actions" style="margin-top:8px;"><button class="wkt-btn del" data-a="'+(opts.newVenue?'close':'newback')+'">CANCEL</button></div>';
   };
@@ -15593,7 +15635,7 @@ window.showWorkoutsModal=function(opts){
   const renderQuick=()=>{
     _wktOnList=false;
     const q=quick;
-    const T={dist:'Single Distance',time:'Single Time',const:'Constant Intervals',var:'Variable Intervals',race:'Race Plan'}[q.kind];
+    const T={dist:'Single Distance',time:'Single Time',const:'Constant Intervals',var:'Variable Intervals',race:'Race Plan',sector:'Race a Sector'}[q.kind];
     if(q.kind==='race')racePlanRegen(q);
     const lbl=t=>'<div style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#555;margin:12px 0 4px;">'+t+'</div>';
     const fld=(key,isT,unit,v)=>'<div class="step-val-row" style="padding:0;">'
@@ -15606,11 +15648,24 @@ window.showWorkoutsModal=function(opts){
       +'<button class="mode-toggle-btn'+(cur==='time'?' sel':'')+'" data-a="'+a+'" data-m="time"'+(i!=null?' data-i="'+i+'"':'')+'>TIME</button></div>';
     let h=hdr(T)
       +'<div style="background:#fff;border-radius:12px;padding:10px 12px;">'
-      +(q.kind==='race'?'<div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;background:#27ae60;padding:5px 8px;border-radius:6px;margin-bottom:6px;">ON-WATER RACE PLAN · WARM + COOL ADDED · RACE STARTS ON THE FIRST STROKE</div>'
+      +(q.kind==='sector'?'<div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;background:#27ae60;padding:5px 8px;border-radius:6px;margin-bottom:6px;">ON-WATER SECTOR RACE \u00b7 WARM + COOL ADDED \u00b7 SECTOR PRE-ARMS WHEN LOADED</div>'
+        :q.kind==='race'?'<div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;background:#27ae60;padding:5px 8px;border-radius:6px;margin-bottom:6px;">ON-WATER RACE PLAN · WARM + COOL ADDED · RACE STARTS ON THE FIRST STROKE</div>'
         :q.venue==='water'?'<div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;background:#27ae60;padding:5px 8px;border-radius:6px;margin-bottom:6px;">ON-WATER WORKOUT · WARM + COOL ADDED</div>'
         :'<div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;background:'+ERG+';padding:5px 8px;border-radius:6px;margin-bottom:6px;">ERG WORKOUT</div>')
       +'<input type="text" class="setup-input" id="_wkt_qname" maxlength="40" placeholder="Workout name (blank = automatic)" value="'+esc(q.name||'')+'">';
-    if(q.kind==='race'){
+    if(q.kind==='sector'){
+      const L=_aSecList();
+      h+=lbl('SECTOR')
+        +'<select data-qsec="1" style="width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #d1d1d6;border-radius:10px;font-family:inherit;background:#fff;">'
+        +L.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===q.sectorId?' selected':'')+'>'+esc(x.name)+' \u00b7 '+Math.round(x.distance||0)+' m</option>').join('')+'</select>'
+        +lbl('START')
+        +'<div class="mode-toggle" style="margin-bottom:4px;">'
+        +'<button class="mode-toggle-btn'+(q.standing?' sel':'')+'" data-a="qstand" data-m="1">STANDING START</button>'
+        +'<button class="mode-toggle-btn'+(q.standing?'':' sel')+'" data-a="qstand" data-m="0">RUNNING START</button></div>'
+        +'<div style="font-size:12px;color:#555;margin-top:6px;">'+(q.standing
+          ?'Sit still anywhere from 100 m behind to 50 m past the start line (floating starts are fine). Timed from your first stroke to the finish line.'
+          :'Row through the start line at speed. Timed from the line.')+'</div>';
+    }else if(q.kind==='race'){
       const sg=(a,cur,opts)=>'<div class="mode-toggle" style="margin-bottom:4px;">'+opts.map(o=>'<button class="mode-toggle-btn'+(String(cur)===String(o[0])?' sel':'')+'" data-a="'+a+'" data-m="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>';
       h+=lbl('RACE DISTANCE')+fld('rdist',false,'metres',q.rdist)
         +lbl('SPLIT LENGTH')+sg('rsplit',q.rsplit,[[250,'250 m'],[500,'500 m'],[1000,'1000 m']])
@@ -15672,6 +15727,15 @@ window.showWorkoutsModal=function(opts){
   const qClamp=(f,v)=>Math.min(f.max,Math.max(f.min,Math.round(v||0)));
   const qSave=()=>{
     const q=quick;let def=null,erg=null,label='';
+    if(q.kind==='sector'){
+      const x=_aSecList().find(z=>z.id===q.sectorId);if(!x){alert('Choose a sector');return;}
+      const ws=newStep('work');delete ws.timeValue;delete ws.distValue;ws.mode='sector';ws.sectorId=x.id;ws.value=Math.round(x.distance||0);if(q.standing)ws.standing=true;
+      const name=String(q.name||'').trim()||(x.name+(q.standing?' standing':' running'));
+      const w={id:Date.now().toString(),name:name,venue:'water',startMode:'lap5',steps:[newStep('warmup'),ws,newStep('cooldown')],rev:Date.now()};
+      const DB=_mDB();DB.push(w);_wktVenueView='water';_mSave();quick=null;
+      if(opts.onSaved&&opts.newVenue){overlay.remove();try{opts.onSaved(w.id);}catch{}return;}
+      openId=w.id;renderList();toast('"'+name+'" saved');return;
+    }
     if(q.kind==='race'){
       racePlanRegen(q);
       const steps=q.rp.map(x=>{const st=qStep('distance',x.d);st.targetRate=x.rate;if(q.rpace)st.targetPace=x.pace;return st;});
@@ -15751,6 +15815,7 @@ window.showWorkoutsModal=function(opts){
 
   panel.onchange=e=>{
     const t=e.target;
+    if(quick&&t.dataset.qsec!=null){quick.sectorId=t.value;return;}
     if(quick&&quick.rp&&t.dataset.rpp!=null){const x=quick.rp[+t.dataset.rpp];const v=racePaceParse(t.value);if(x&&v>=60&&v<=360)x.pace=v;renderQuick();return;}
     if(quick&&quick.rp&&t.dataset.rpr!=null){const x=quick.rp[+t.dataset.rpr];const v=parseInt(t.value,10);if(x&&v>=10&&v<=60)x.rate=v;renderQuick();return;}
     if(quick&&t.dataset.qv!=null){
@@ -15774,6 +15839,8 @@ window.showWorkoutsModal=function(opts){
       else{const v=Math.round(parseFloat(t.value));if(v>0){s.value=Math.max(50,v);s.distValue=s.value;}}
       renderEdit();return;
     }
+    if(t.dataset.sec!=null){const s=getStep(t.dataset.sec);if(s){_aSecSet(s,t.value);renderEdit();}return;}
+    if(t.dataset.stand!=null){const s=getStep(t.dataset.stand);if(s){if(t.checked)s.standing=true;else delete s.standing;renderEdit();}return;}
     if(t.dataset.cnt!=null){const s=edit.steps[+t.dataset.cnt];s.count=Math.max(1,Math.min(99,parseInt(t.value,10)||1));return;}
     if(t.dataset.skip!=null){edit.steps[+t.dataset.skip].skipLastRest=t.checked;return;}
   };
@@ -15832,12 +15899,17 @@ window.showWorkoutsModal=function(opts){
       edit={id:Date.now().toString(),name:'',venue:erg?'erg':'water',startMode:'lap5',steps:erg?[newStep('work')]:[newStep('warmup'),newStep('work'),newStep('cooldown')],_new:true};
       sel=new Set();renderEdit();return;
     }
+    if(a==='quick'&&b.dataset.m==='sector'){
+      const L=_aSecList();if(!L.length){toast('No saved sectors yet \u2014 make one from a session first');return;}
+      quick=qNew('sector','water');quick.sectorId=L[0].id;quick.standing=true;renderQuick();return;
+    }
     if(a==='quick'){quick=qNew(b.dataset.m,newVenue);renderQuick();return;}
     if(quick){
       if(a==='qcancel'){const v=quick.venue;quick=null;renderNew(v);return;}
       if(a==='qsave'){qSave();return;}
       if(a==='qcmode'){quick.cmode=b.dataset.m;renderQuick();return;}
       if(a==='rsplit'){quick.rsplit=+b.dataset.m;renderQuick();return;}
+      if(a==='qstand'){quick.standing=b.dataset.m==='1';renderQuick();return;}
       if(a==='rprof'){quick.rprof=b.dataset.m;renderQuick();return;}
       if(a==='rpace'){quick.rpace=b.dataset.m==='1';renderQuick();return;}
       if(a==='qvmode'){const iv=quick.ivs[+b.dataset.i];if(iv&&iv.mode!==b.dataset.m){iv.mode=b.dataset.m;iv.value=iv.mode==='time'?120:500;}renderQuick();return;}
@@ -15887,7 +15959,7 @@ window.showWorkoutsModal=function(opts){
       edit.venue=v;
       if(v==='erg'){
         edit.startMode='lap5';
-        const fix=s=>{if(s.type==='repeat'){(s.steps||[]).forEach(fix);return;}delete s.startWhenRowing;if(s.mode==='open'&&s.type!=='warmup'&&s.type!=='cooldown'){s.mode='time';s.value=s.timeValue||120;}};
+        const fix=s=>{if(s.type==='repeat'){(s.steps||[]).forEach(fix);return;}delete s.startWhenRowing;if(s.mode==='sector'){s.mode='distance';s.value=Math.max(100,Math.round(s.value||1000));delete s.sectorId;delete s.standing;}if(s.mode==='open'&&s.type!=='warmup'&&s.type!=='cooldown'){s.mode='time';s.value=s.timeValue||120;}};
         edit.steps.forEach(fix);
       }
       ensureBookends();sel=new Set();renderEdit();return;
@@ -15930,6 +16002,7 @@ window.showWorkoutsModal=function(opts){
     if(a==='mode'&&s){
       const m=b.dataset.m;if(s.mode===m)return;
       if(s.mode==='time')s.timeValue=s.value;else if(s.mode==='distance')s.distValue=s.value;
+      if(m==='sector'){s.mode='sector';_aSecSet(s,s.sectorId);renderEdit();return;}
       s.mode=m;
       if(m==='time')s.value=s.timeValue||(s.type==='work'?240:120);
       else if(m==='distance')s.value=s.distValue||(s.type==='work'?1000:500);
@@ -16648,7 +16721,7 @@ function tlItems(){try{if(_wktCtx)return (typeof _ciPersonal!=='undefined'&&_ciP
 const TL_PLAN_RPE=7, TL_PLAN_SPEED=3.8, TL_BLOCKS=[['Taper',10,'#27ae60'],['Peak',14,'#E53935'],['Build',42,'#e6a100']];
 function tlStepMin(s){
   if(s.mode==='time'&&s.value>0)return s.value/60;
-  if(s.mode==='distance'&&s.value>0)return s.value/TL_PLAN_SPEED/60;
+  if((s.mode==='distance'||s.mode==='sector')&&s.value>0)return s.value/TL_PLAN_SPEED/60;
   return s.type==='warmup'?10:(s.type==='cooldown'?5:0);
 }
 function tlWktLoad(w,rpe){
