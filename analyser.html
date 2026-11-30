@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_20">
+<meta name="br-build" content="Analyser_261130_22">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16876,6 +16876,16 @@ function tlLastByWkt(){
   });
   _tlLastMemo={f:F,n:F.length,m};return m;
 }
+/* 30 Nov: the load a workout would bring to a day if dropped there (as tlPlanFor, no day overrides) */
+function tlWktPlanLoad(w){
+  let r;try{r=tlWktLoad(w,0);}catch(e){return null;}
+  if(r.usual)return{load:r.load,src:'usual'};
+  let pv=null;try{const last=tlLastByWkt();pv=last[tlWktNorm(w.name)]||last[tlWktNorm(String(w.name||'').replace(/[^a-zA-Z0-9\s\-]/g,'').slice(0,24))];}catch(e){}
+  if(pv&&pv.load>0)return{load:pv.load,src:'last time'};
+  return r.load>0?{load:r.load,src:'estimate'}:null;
+}
+const _wktVenueSort=a=>a.map((w,i)=>({w,i})).sort((x,y)=>((x.w.venue==='erg')-(y.w.venue==='erg'))||x.i-y.i).map(x=>x.w);   // 30 Nov: on-water first, then erg
+const _wktLoadBadge=w=>{const L=tlWktPlanLoad(w);return L?'<div title="Training load ('+L.src+')" style="flex-shrink:0;text-align:right;line-height:1.1;"><div style="font-size:14px;font-weight:800;">'+Math.round(L.load)+'</div><div style="font-size:9px;color:var(--muted);">'+(L.src==='estimate'?'est. load':L.src==='usual'?'load':'last load')+'</div></div>':'';};
 function tlPlanFor(day){
   let P,W;try{P=_pP();W=_pW();}catch(e){P=WKT_PLAN;W=WORKOUTS_DB;}
   const en=P&&P[day],ids=(en&&Array.isArray(en.ids))?en.ids:[];
@@ -18176,12 +18186,17 @@ function renderStartupCalendar(){
      default (and Today) centres today's day in the strip. */
   const sc=document.getElementById('cal-scroll');
   if(sc){
+    const _anc=()=>{
     const an=window._calAnchor||{today:true};
     const td=an.today?sc.querySelector('[data-day="'+todayK+'"]'):null;
     if(td){const r0=sc.getBoundingClientRect(),r1=td.getBoundingClientRect();sc.scrollTop=Math.max(0,sc.scrollTop+(r1.top-r0.top)-(sc.clientHeight-r1.height)/2);}
     else{const t=sc.querySelector('[data-month="'+(an.m||0)+'"]')||sc.querySelector('[data-month="0"]');
       if(t)sc.scrollTop=t.offsetTop+(t.dataset.month==String(an.m)?an.dy:0);}
-    sc._prog=sc.scrollTop;
+    sc._prog=sc.scrollTop;};
+    /* 30 Nov: drawn while hidden (another tab / pane), the strip can't scroll and
+       opened at its first month (June). Place it once it is actually shown. */
+    if(sc.clientHeight)_anc();
+    else if(typeof ResizeObserver!=='undefined'){sc._prog=0;const ro=new ResizeObserver(()=>{if(!sc.isConnected){ro.disconnect();return;}if(sc.clientHeight){ro.disconnect();_anc();}});ro.observe(sc);}
     sc.onscroll=()=>{
       if(!sc.isConnected||!sc.clientHeight)return;
       if(sc._prog!=null&&Math.abs(sc.scrollTop-sc._prog)<2)return;
@@ -18820,7 +18835,7 @@ function renderPlanWorkouts(){
   const todayK=_dayKey(Date.now()),ok=planDragOk(),selOk=ok&&_calSel&&_calSel>=todayK;
   const q=_pwF.q.trim().toLowerCase();
   const all=(WORKOUTS_DB||[]).filter(w=>w&&!w.deleted);
-  const list=all.filter(w=>(_pwF.v==='all'||(_pwF.v==='erg')===(w.venue==='erg'))&&(!q||_wktDispName(w).toLowerCase().indexOf(q)>=0));
+  const list=_wktVenueSort(all.filter(w=>(_pwF.v==='all'||(_pwF.v==='erg')===(w.venue==='erg'))&&(!q||_wktDispName(w).toLowerCase().indexOf(q)>=0)));
   const keep=(document.getElementById('pw-list')||{}).scrollTop||0;
   const CH='font-size:12px;padding:6px 10px;flex:1;';
   const dl=_calSel?new Date(_calSel+'T12:00:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'}):'';
@@ -18844,6 +18859,7 @@ function renderPlanWorkouts(){
     h+='<div data-pww="'+_secEsc(w.id)+'"'+(ok?' draggable="true"':'')+' style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:var(--s2);border:1px solid var(--border);border-left:5px solid '+col+';box-shadow:0 1px 3px rgba(0,0,0,.16);cursor:'+(ok?'grab':'pointer')+';-webkit-user-select:none;user-select:none;">'
       +'<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:700;display:flex;align-items:center;">'+_coachMark(w.id,false)+_secEsc(_wktDispName(w))+'</div>'
       +'<div style="font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(w.venue==='erg'?'Erg':'On-water')+(ef?' \u00b7 '+ef:'')+(steps?' \u00b7 '+_secEsc(steps):'')+'</div></div>'
+      +_wktLoadBadge(w)
       +(selOk?'<button data-pwadd="'+_secEsc(w.id)+'" style="border:none;background:'+col+';color:#fff;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit;flex-shrink:0;">+ Add</button>':'')
       +'</div>';
   });
@@ -19478,7 +19494,7 @@ function pvRender(){
   r+='<div id="pv-list" style="overflow-y:auto;flex:1;min-height:0;">';
   pvListSources().forEach((src,si)=>{
     const all=pvSrcOrdered(src);
-    const list=all.filter(w=>(_pv.venue==='all'||(_pv.venue==='erg')===(w.venue==='erg'))&&(!q||_wktDispName(w).toLowerCase().indexOf(q)>=0));
+    const list=_wktVenueSort(all.filter(w=>(_pv.venue==='all'||(_pv.venue==='erg')===(w.venue==='erg'))&&(!q||_wktDispName(w).toLowerCase().indexOf(q)>=0)));
     const shut=!!(_pv.shut&&_pv.shut[src]);
     const mcol=src==='mine'?PV_MINE_COL:pvCol(src);
     const canSort=!filtOn&&pvSrcCanEdit(src)&&all.length>1;
@@ -19496,6 +19512,7 @@ function pvRender(){
         +(canSort?DRAG_GRIP:'')
         +'<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:700;display:flex;align-items:center;">'+(src==='mine'?_coachMark(w.id,false):'')+_secEsc(_wktDispName(w))+'</div>'
         +(steps?'<div style="font-size:11px;color:var(--text);opacity:.7;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_secEsc(steps)+'</div>':'')+'</div>'
+        +_wktLoadBadge(w)
         +((selOk&&tgtOk)?'<button data-pv="padd" data-c="'+_secEsc(src)+'" data-id="'+_secEsc(w.id)+'" style="border:none;background:'+col+';color:#fff;border-radius:8px;padding:5px 10px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit;">+ Add</button>':'')
         +'</div>';
     });
