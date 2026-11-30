@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_17">
+<meta name="br-build" content="Analyser_261130_18">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15425,6 +15425,8 @@ function _wktNewStepId(){return 's'+Date.now()+Math.floor(Math.random()*1000);}
 /* SECTOR WORKOUTS SWITCH: false hides Race a Sector and the SECTOR step button
    until Metrics 1.3.6 (which runs sector steps) is live in the App Store.
    Set to true then. Workouts already holding sector steps still show and edit. */
+/* 30 Nov: an open step followed by a sector step ends by itself at the sector start line */
+function openStepTxt(s,arr){if(s&&s.type==='cooldown')return 'Press STOP to finish';if(arr){const i=arr.indexOf(s),n=i>=0?arr[i+1]:null;if(n&&n.mode==='sector')return 'Ends at the sector start';}return 'Press LAP when ready';}
 const WKT_SECTOR_ON=true;
 function _aSecList(){try{return SECTORS_DB.filter(x=>x&&x.id&&!x.deleted&&!x.sq);}catch(e){return [];}}
 function _aSecName(s){let n='Sector';try{const x=SECTORS_DB.find(z=>z&&z.id===s.sectorId);if(x)n=x.name;}catch(e){}return n+(s&&s.standing?' (standing)':'');}
@@ -15531,9 +15533,9 @@ window.showWorkoutsModal=function(opts){
   const getArr=p=>{const a=String(p).split('.').map(Number);return a.length===1?{arr:edit.steps,i:a[0]}:{arr:edit.steps[a[0]].steps,i:a[1]};};
 
   /* ── Read-only rows, as in Metrics' compact workout view ───────────────── */
-  const viewRow=(s,inner)=>{
+  const viewRow=(s,inner,arr)=>{
     const open=s.mode==='open';
-    const val=open?(s.type==='cooldown'?'Press STOP to finish':'Press LAP when ready'):s.mode==='sector'?'Sector: '+esc(_aSecName(s)):(s.mode==='time'?valTxt(s):valTxt(s)+' m');
+    const val=open?openStepTxt(s,arr):s.mode==='sector'?'Sector: '+esc(_aSecName(s)):(s.mode==='time'?valTxt(s):valTxt(s)+' m');
     const tgt=s.type==='work'?tgtTxt(s):'';
     return '<div class="step-row" style="'+(inner?'padding-left:8px;':'')+'">'
       +'<div class="step-check" style="visibility:hidden;border-color:transparent;"></div>'
@@ -15560,12 +15562,12 @@ window.showWorkoutsModal=function(opts){
     const st=w.steps||[];
     if(!st.length)return '<div style="color:#bbb;font-size:11px;padding:8px 0;">No steps.</div>';
     const rows=st.map(s=>{
-      if(s.type!=='repeat')return viewRow(s,false);
+      if(s.type!=='repeat')return viewRow(s,false,st);
       return '<div class="repeat-group"><div class="repeat-group-hdr">'
         +'<div class="step-check" style="visibility:hidden;border-color:transparent;"></div>'
         +'<span style="font-size:14px;font-weight:800;color:#1a5276;flex-shrink:0;">REPEAT</span>'
         +'<span style="font-size:15px;font-weight:800;color:#1a5276;">'+(s.count||2)+'</span><span style="font-size:13px;color:#888;">x</span></div>'
-        +'<div class="repeat-inner-band">'+(s.steps||[]).map(x=>viewRow(x,true)).join('')+'</div>'
+        +'<div class="repeat-inner-band">'+(s.steps||[]).map(x=>viewRow(x,true,s.steps)).join('')+'</div>'
         +(!isErgW(w)&&s.skipLastRest?'<div class="skip-rest-row"><span>Skip last rest</span></div>':'')+'</div>';
     });
     if(!isErgW(w)&&st[0]&&st[0].type==='warmup')rows.splice(1,0,startRowView(w));
@@ -15610,7 +15612,7 @@ window.showWorkoutsModal=function(opts){
         :'')
       +(locked?'':'<button class="step-del" data-a="del" data-p="'+p+'">&#215;</button>')
       +(open
-        ?'<div class="step-val-row"><span style="font-size:14px;color:#bbb;">'+(s.type==='cooldown'?'Press STOP to finish':'Press LAP when ready')+'</span></div>'
+        ?'<div class="step-val-row"><span style="font-size:14px;color:#bbb;">'+openStepTxt(s,getArr(p).arr)+'</span></div>'
         :s.mode==='sector'
         ?'<div class="step-val-row"><select class="step-val-input" style="flex:1;text-align:left;font-size:16px;" data-sec="'+p+'">'
           +(_aSecList().some(x=>x.id===s.sectorId)?'':'<option value="'+esc(s.sectorId||'')+'" selected>'+esc(_aSecName(s))+' (not found)</option>')
