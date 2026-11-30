@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_23">
+<meta name="br-build" content="Analyser_261130_24">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9293,7 +9293,7 @@ window.showPaceCorr=function(){
     const cl=_pcCls(x.rv,x.n,x.k);
     /* 13 Nov: metrics that are negative numbers (e.g. Catch Accel) say less / more negative, since "higher" was ambiguous. */
     const _gd=(typeof TR_GOOD_DIR!=='undefined')&&TR_GOOD_DIR[x.m.k];   // 30 Nov: Catch Timing - by definition
-    const dir=_gd?'<b>'+(_gd>0?'higher':'lower')+'</b><div style="font-size:9px;color:#888;font-weight:400;">crew together; speed link unreliable</div>':cl.t==='noise'?'<span style="color:#9e9e9e;">no clear effect</span>':'<b>'+(x.neg?(x.rv>0?'less negative':'more negative'):(x.rv>0?'higher':'lower'))+'</b>';
+    const dir=_gd?'<b>'+(_gd>0?'higher':'lower')+'</b><div style="font-size:9px;color:#888;font-weight:400;">'+((typeof TR_GOOD_NOTE!=='undefined'&&TR_GOOD_NOTE[x.m.k])||'')+'; speed link unreliable</div>':cl.t==='noise'?'<span style="color:#9e9e9e;">no clear effect</span>':'<b>'+(x.neg?(x.rv>0?'less negative':'more negative'):(x.rv>0?'higher':'lower'))+'</b>';
     h+='<tr class="_pc_row" data-k="'+x.m.k+'" title="Tap for definition" style="cursor:pointer;border-bottom:1px solid #eee;'+(FROM_SPEED[x.m.k]?'opacity:.6;':'')+'"><td style="padding:6px 4px;"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:'+x.m.c+';margin-right:6px;"></span>'+x.m.l+(FROM_SPEED[x.m.k]?' <span style="font-size:9px;color:#888;">(built from speed)</span>':'')+'</td>'
       +'<td style="text-align:center;white-space:nowrap;"><b>'+Math.abs(x.rv).toFixed(2)+'</b> <span style="display:inline-block;min-width:52px;padding:2px 6px;border-radius:9px;background:'+cl.c+';color:#fff;font-size:10px;font-weight:700;">'+cl.t+'</span></td>'
       +'<td>'+bar(x.rv,cl.c)+'</td><td>'+dir+'</td></tr>';
@@ -13842,7 +13842,7 @@ const TR_SKIP = { hr: 1 };
 const TR_BETWEEN = { ctime: 1 }, TR_BETWEEN_MIN = 3;
 /* 30 Nov: metrics whose good direction is set by what they mean, not by the speed
    comparison (Catch Timing: 100% = one clean dip, the crew together). */
-const TR_GOOD_DIR = { ctime: 1 };
+const TR_GOOD_DIR = { ctime: 1, cdur: -1 }, TR_GOOD_NOTE = { ctime: 'crew together', cdur: 'shorter catch' };   // 30 Nov: Catch Dur - shorter is better
 function trBetween(dl, k) {
   const byB = {};
   dl.forEach(d => { Object.keys(d.b || {}).forEach(b => { const m = d.b[b].m || {}; const x = m[k], v = m.pace; if (isFinite(x) && isFinite(v)) (byB[b] || (byB[b] = [])).push({ x, v, d }); }); });
@@ -14820,7 +14820,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
           const c = _pcCls(x.o.r, x.o.dof + 2, 0);
           rC = '<td style="text-align:center;white-space:nowrap;"><b>' + Math.abs(x.o.r).toFixed(2) + '</b> <span style="display:inline-block;min-width:48px;padding:2px 6px;border-radius:9px;background:' + c.c + ';color:#fff;font-size:10px;font-weight:700;">' + c.t + '</span></td>';
           sC = '<td>' + bar(x.o.r, c.c) + '</td>';
-          fC = TR_GOOD_DIR[x.m.k] ? '<td><b>' + (TR_GOOD_DIR[x.m.k] > 0 ? 'higher' : 'lower') + '</b><div style="font-size:9px;color:var(--muted);font-weight:400;">crew together; speed link unreliable</div></td>'   // 30 Nov: by definition, not the speed comparison
+          fC = TR_GOOD_DIR[x.m.k] ? '<td><b>' + (TR_GOOD_DIR[x.m.k] > 0 ? 'higher' : 'lower') + '</b><div style="font-size:9px;color:var(--muted);font-weight:400;">'+(TR_GOOD_NOTE[x.m.k]||'')+'; speed link unreliable</div></td>'   // 30 Nov: by definition, not the speed comparison
             : '<td>' + (c.t === 'noise' || c.t === 'n/a' ? '<span style="color:var(--muted);">no clear effect</span>' : '<b>' + (x.o.neg ? (x.o.r > 0 ? 'less negative' : 'more negative') : (x.o.r > 0 ? 'higher' : 'lower')) + '</b>') + '</td>';
         }
         h += '<tr data-k="' + x.m.k + '" style="cursor:pointer;border-bottom:1px solid var(--border);' + (on ? 'background:var(--s2);' : '') + (fs ? 'opacity:.6;' : '') + '">'
