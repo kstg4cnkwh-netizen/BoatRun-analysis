@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_22">
+<meta name="br-build" content="Analyser_261130_23">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15427,6 +15427,12 @@ function _wktNewStepId(){return 's'+Date.now()+Math.floor(Math.random()*1000);}
    until Metrics 1.3.6 (which runs sector steps) is live in the App Store.
    Set to true then. Workouts already holding sector steps still show and edit. */
 /* 30 Nov: an open step followed by a sector step ends by itself at the sector start line */
+/* 30 Nov: copies of the ticked steps go straight after the last one ticked (warm-up / cool-down never copied) */
+function wktDupSteps(arr,idxs){
+  const idx=[...idxs].filter(i=>arr[i]&&arr[i].type!=='warmup'&&arr[i].type!=='cooldown').sort((x,y)=>x-y);if(!idx.length)return false;
+  const cp=s=>{const c=JSON.parse(JSON.stringify(s));if(c.type==='repeat')c.id='rg'+Date.now()+Math.random().toString(36).slice(2,6);return c;};
+  arr.splice(idx[idx.length-1]+1,0,...idx.map(i=>cp(arr[i])));return true;
+}
 function openStepTxt(s,arr){if(s&&s.type==='cooldown')return 'Press STOP to finish';if(arr){const i=arr.indexOf(s),n=i>=0?arr[i+1]:null;if(n&&n.mode==='sector')return 'Ends at the sector start';}return 'Press LAP when ready';}
 const WKT_SECTOR_ON=true;
 function _aSecList(){try{return SECTORS_DB.filter(x=>x&&x.id&&!x.deleted&&!x.sq);}catch(e){return [];}}
@@ -15720,8 +15726,9 @@ window.showWorkoutsModal=function(opts){
       +'<div class="add-step-row">'
       +'<button class="add-step-btn work" data-a="add" data-m="work">+ WORK</button>'
       +'<button class="add-step-btn rest" data-a="add" data-m="rest">+ REST</button>'
-      +'<button class="add-step-btn repeats'+(sel.size>=2?' show':'')+'" data-a="group">&#x21BB; REPEATS</button></div>'
-      +(sel.size<2?'<div style="font-size:10px;color:#8e8e93;margin-top:6px;">Tick two or more steps to group them as REPEATS.</div>':'')
+      +'<button class="add-step-btn repeats'+(sel.size>=2?' show':'')+'" data-a="group">&#x21BB; REPEATS</button>'
+      +'<button class="add-step-btn repeats'+(sel.size>=1?' show':'')+'" data-a="dup">&#x2398; DUPLICATE</button></div>'
+      +(sel.size<2?'<div style="font-size:10px;color:#8e8e93;margin-top:6px;">Tick steps to DUPLICATE them, or two or more to group them as REPEATS.</div>':'')
       +'</div>'
       +'<div class="wkt-actions" style="margin-top:8px;">'
       +'<button class="wkt-btn save" data-a="save">SAVE</button>'
@@ -16103,6 +16110,7 @@ window.showWorkoutsModal=function(opts){
       if(last&&last.type==='cooldown')st.splice(st.length-1,0,s);else st.push(s);
       sel=new Set();renderEdit();return;
     }
+    if(a==='dup'){if(wktDupSteps(edit.steps,sel)){sel=new Set();renderEdit();}return;}
     if(a==='group'){
       if(sel.size<2)return;
       const idx=[...sel].sort((x,y)=>x-y);
