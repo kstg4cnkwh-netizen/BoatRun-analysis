@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_19">
+<meta name="br-build" content="Analyser_261130_20">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12719,6 +12719,7 @@ async function showStartup(){
   </div>`;
   {const hs=document.getElementById('hdrsearch'),ss=document.getElementById('sz-search');
    if(hs&&ss){hs.value='';hs.oninput=()=>{ss.value=hs.value;ss.dispatchEvent(new Event('input'));};
+     ss.addEventListener('input',()=>{if(hs.value!==ss.value)hs.value=ss.value;});   // 30 Nov: list box and header box stay in step
      /* 23 Nov: Enter or the magnifier opens Sessions with the results */
      const go=()=>{ss.value=hs.value;ss.dispatchEvent(new Event('input'));
        const pb=el.querySelector('#sz-prc [data-prc="row"]');if(pb&&!pb.classList.contains('sel'))pb.click();
@@ -22900,7 +22901,6 @@ body .hdr-tabs .hmenu,body.light .hdr-tabs .hmenu{background:#fff!important;bord
 #startup #sz-plancard,#startup #sz-focus{margin-bottom:14px;}
 .coachtool{min-height:36px;padding:0 14px;border:none;border-radius:8px;background:#6a3fb0;color:#fff;font:700 12px Inter,-apple-system,sans-serif;cursor:pointer;}
 body:has(#startup .sz-list) .hdr-search{display:flex;}
-body:has(#startup .sz-list) #sz-search{display:none!important;}
 @media (max-width:900px){.hdr-search{width:100%;order:9;}}
 
 #startup{background:var(--bg);color:var(--ov-text);font-family:Inter,-apple-system,sans-serif;padding:24px 28px 40px;}
