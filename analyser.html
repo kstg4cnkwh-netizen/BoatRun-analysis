@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_11">
+<meta name="br-build" content="Analyser_261130_13">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -914,7 +914,7 @@ body.light .hdrname{color:#fff;}
     </div>
     <div class="info-col info-wide info-fixed inpill">
       <div id="sectorsec" style="display:none;">
-        <div class="sec-hd" style="padding:0 0 4px;"><h2>Sectors</h2><span id="sectorlbl" style="font-size:10px;color:var(--muted);"></span><button class="hbtn" id="sectorListBtn" style="margin-left:auto;font-size:10px;" onclick="window.showSectorList()">Sector list</button><button class="hbtn" id="sectorScanBtn" style="font-size:10px;" onclick="window.scanAllSectors()">Scan all</button><button class="hbtn" id="sectorAddBtn" style="font-size:10px;" onclick="window.startSectorCreate()">＋ Create Sector</button><button class="hbtn" id="sectorDrawBtn" style="font-size:10px;" onclick="window.drawSector()">✎ Draw</button><button class="hbtn" id="sectorCurveBtn" style="font-size:10px;display:none;" onclick="window.addSectorToCurves()">＋ Add to curves</button></div>
+        <div class="sec-hd" style="padding:0 0 4px;"><h2>Sectors</h2><span id="sectorlbl" style="font-size:10px;color:var(--muted);"></span><button class="hbtn" id="sectorListBtn" style="margin-left:auto;font-size:10px;" onclick="window.showSectorList()">Sector list</button><button class="hbtn" id="sectorScanBtn" style="font-size:10px;" onclick="window.scanAllSectors()">Scan all</button><button class="hbtn" id="sectorScanOneBtn" style="font-size:10px;" onclick="window.scanOneSector()">Scan session</button><button class="hbtn" id="sectorAddBtn" style="font-size:10px;" onclick="window.startSectorCreate()">＋ Create Sector</button><button class="hbtn" id="sectorDrawBtn" style="font-size:10px;" onclick="window.drawSector()">✎ Draw</button><button class="hbtn" id="sectorCurveBtn" style="font-size:10px;display:none;" onclick="window.addSectorToCurves()">＋ Add to curves</button></div>
         <div id="sectorbody"></div>
       </div>
     </div>
@@ -1718,6 +1718,29 @@ const AnalyserDrive = {
     const url = id ? `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&fields=id`
                    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
     const r = await this._api(url, { method: id ? 'PATCH' : 'POST', body: form }, 'River', 20000);
+    return r.ok;
+  },
+  /* 30 Nov: any small app file in appDataFolder (trend digests). undefined = could not reach Drive. */
+  async pullApp(name) {
+    if (!(await this.ensureToken())) return undefined;
+    const id = await this._appFileId(name);
+    if (id === undefined) return undefined;
+    if (!id) return null;
+    const r = await this._api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, {}, 'Trends', 30000);
+    if (!r.ok) return undefined;
+    try { return await r.json(); } catch { return null; }
+  },
+  async pushApp(name, m) {
+    if (!(await this.ensureToken())) return false;
+    const id = await this._appFileId(name);
+    if (id === undefined) return false;
+    const meta = { name, mimeType: 'application/json', ...(id ? {} : { parents: ['appDataFolder'] }) };
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+    form.append('file', new Blob([JSON.stringify(m)], { type: 'application/json' }));
+    const url = id ? `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&fields=id`
+                   : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+    const r = await this._api(url, { method: id ? 'PATCH' : 'POST', body: form }, 'Trends', 45000);
     return r.ok;
   },
   async patchNote(fileId, note) {
@@ -4141,7 +4164,7 @@ function renderSectors(){
   _sectorHLRestore();
   const cur=SESSIONS[activeSessionIdx];
   const erg=!!(cur&&cur.d&&cur.d.sum&&cur.d.sum.session_mode==='erg');
-  const _hdBtns=['sectorListBtn','sectorScanBtn','sectorAddBtn','sectorDrawBtn'].map(i=>document.getElementById(i));
+  const _hdBtns=['sectorListBtn','sectorScanBtn','sectorScanOneBtn','sectorAddBtn','sectorDrawBtn'].map(i=>document.getElementById(i));
   _hdBtns.forEach(b=>{if(b)b.style.display=isPro()?'':'none';});
   if(!isPro()){box.style.display='flex';const _l=document.getElementById('sectorlbl');if(_l)_l.textContent='';body.innerHTML='<div style="font-size:11px;color:var(--muted);padding:6px 0;">Sectors are a Pro feature — time yourself over the same stretch of water every session, with PBs and side-by-side playback.</div><button class="dzbtn dzbtn-pri" onclick="showPlanModal(\'Sectors are a Pro feature.\')">Upgrade to Pro</button>';return;}
   try{mapLayerBtnsUpdate();}catch(e){}
@@ -4374,7 +4397,7 @@ window.startSectorCreate=function(editId){
   leafletMap.on('click',_sectorMapClick);
   toast('Click the sector start on the track',4000);
 };
-async function runSectorScan(onlyId){
+async function runSectorScan(onlyId,pickIds){   // 30 Nov: pickIds = scan just these Drive sessions
   if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
   if(_sectorScanBusy)return;
   if(!AnalyserDrive.isSignedIn()){toast('Sign in to Google Drive to scan sessions');return;}
@@ -4386,7 +4409,7 @@ async function runSectorScan(onlyId){
   const before={};
   SECTORS_DB.forEach(x=>{if(!x.deleted)before[x.id]={n:(x.results||[]).length,b:x.best?x.best.timeMs:null};});
   let files;
-  try{files=(await AnalyserDrive.list()).filter(f=>!_sumParseFn(f.name).erg);}
+  try{files=(await AnalyserDrive.list()).filter(f=>!_sumParseFn(f.name).erg&&(!pickIds||pickIds.includes(f.id)));}
   catch(err){_sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}renderSectors();if(!driveAuthExpired(err))toast('Could not load sessions');return;}
   for(let k=0;k<files.length;k++){
     const f=files[k];
@@ -4406,9 +4429,37 @@ async function runSectorScan(onlyId){
   });
   _sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}
   renderSectors();
-  toast('Scan complete · '+files.length+' sessions · '+newRes+' new results · '+newPB+' new PB'+(newPB===1?'':'s'),6000);
+  toast('Scan complete · '+files.length+' session'+(files.length===1?'':'s')+' · '+newRes+' new results · '+newPB+' new PB'+(newPB===1?'':'s'),6000);
 }
 window.scanAllSectors=function(){runSectorScan(null);};
+/* 30 Nov: pick one Drive session and scan it for every sector */
+window.scanOneSector=async function(){
+  if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
+  if(_sectorScanBusy)return;
+  if(!AnalyserDrive.isSignedIn()){toast('Sign in to Google Drive to scan sessions');return;}
+  if(!SECTORS_DB.some(s=>!s.deleted)){toast('No sectors saved');return;}
+  let files=AnalyserDrive.cachedList('RowSess_');
+  if(!files){try{files=await AnalyserDrive.list();}catch(err){if(!driveAuthExpired(err))toast('Could not load sessions');return;}}
+  files=files.filter(f=>/^RowSess_/.test(f.name)&&!_sumParseFn(f.name).erg).map(f=>({f,p:_sumParseFn(f.name)})).sort((a,b)=>b.p.approxTs-a.p.approxTs);
+  if(!files.length){toast('No on-water sessions on Drive');return;}
+  document.getElementById('_secone_modal')?.remove();
+  const ov=document.createElement('div');ov.id='_secone_modal';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:12px;';
+  const dstr=ts=>{const d=new Date(ts);return d.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'});};
+  const row=x=>{const nm=nameFromFilename(x.f.name)||'';return '<div data-fid="'+x.f.id+'" style="padding:8px 6px;border-top:1px solid var(--border);cursor:pointer;font-size:13px;display:flex;gap:8px;"><span style="flex:1;min-width:0;">'+(x.p.approxTs?dstr(x.p.approxTs):_secEsc(x.f.name))+(nm?'<br><span style="font-size:11px;color:var(--muted);">'+_secEsc(nm)+'</span>':'')+'</span><span style="font-size:11px;color:var(--muted);white-space:nowrap;">'+(x.p.distM?(x.p.distM/1000).toFixed(1)+' km':'')+(x.p.durS?' · '+Math.round(x.p.durS/60)+' min':'')+'</span></div>';};
+  ov.innerHTML='<div style="background:var(--s1);border:1px solid var(--border);border-top:6px solid #1E88E5;border-radius:12px;padding:14px;max-width:440px;width:100%;max-height:80vh;display:flex;flex-direction:column;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,Helvetica Neue,sans-serif;">'
+    +'<div style="display:flex;align-items:center;margin-bottom:6px;"><div style="font-size:1rem;font-weight:800;flex:1;">Scan one session for sectors</div><button id="_secone_x" style="border:none;background:none;color:var(--muted);font-size:20px;cursor:pointer;">&times;</button></div>'
+    +'<input id="_secone_q" type="search" placeholder="Filter by name or date" style="padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--s2);color:var(--text);font-size:13px;margin-bottom:6px;">'
+    +'<div id="_secone_list" style="overflow-y:auto;flex:1;min-height:0;"></div></div>';
+  document.body.appendChild(ov);
+  const list=ov.querySelector('#_secone_list'),q=ov.querySelector('#_secone_q');
+  const draw=()=>{const t=q.value.trim().toLowerCase();const v=files.filter(x=>!t||(x.f.name+' '+(x.p.approxTs?dstr(x.p.approxTs):'')).toLowerCase().includes(t)).slice(0,300);
+    list.innerHTML=v.map(row).join('')||'<div style="font-size:13px;color:var(--muted);padding:8px;">No match</div>';
+    list.querySelectorAll('[data-fid]').forEach(el=>{el.onclick=()=>{ov.remove();runSectorScan(null,[el.dataset.fid]);};});};
+  q.oninput=draw;draw();
+  ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  ov.querySelector('#_secone_x').onclick=()=>ov.remove();
+};
 window.shareSectors=async function(ids){
   const list=SECTORS_DB.filter(x=>!x.deleted&&ids.includes(x.id));
   if(!list.length){toast('Nothing to share');return;}
@@ -13793,6 +13844,30 @@ function trSave(now) {
   const w = () => { try { localStorage.setItem(TREND_KEY, JSON.stringify(_trDB || {})); } catch (e) {} };
   if (now) w(); else _trSaveT = setTimeout(w, 1500);
 }
+/* 30 Nov: digests also live on Drive (BoatRunTrends.json in the app folder), so a
+   new browser, cleared storage or a full localStorage never re-analyses old sessions. */
+const TREND_FILE = 'BoatRunTrends.json';
+let _trPulled = false, _trDrvT = null;
+async function trDrivePull() {
+  if (_trPulled || !AnalyserDrive.isSignedIn()) return;
+  try {
+    const d = await AnalyserDrive.pullApp(TREND_FILE);
+    if (d === undefined) return;
+    _trPulled = true;
+    if (d && d.db) { const db = trDB(); let n = 0; for (const id in d.db) { const x = d.db[id]; if (x && x.v === TREND_V && !(db[id] && db[id].v === TREND_V)) { db[id] = x; n++; } } if (n) trSave(true); }
+  } catch (e) {}
+}
+function trDrivePush(now) {
+  clearTimeout(_trDrvT);
+  const w = async () => {
+    if (!AnalyserDrive.isSignedIn()) return;
+    if (!_trPulled) { await trDrivePull(); if (!_trPulled) return; }
+    const db = trDB(), o = {};
+    for (const id in db) if (db[id] && db[id].v === TREND_V) o[id] = db[id];
+    try { await AnalyserDrive.pushApp(TREND_FILE, { v: TREND_V, t: Date.now(), db: o }); } catch (e) {}
+  };
+  if (now) w(); else _trDrvT = setTimeout(w, 20000);
+}
 /* Steady rowing only: 14-40 spm, pace 1:00-5:30 /500m. */
 function trDigest(conv, size) {
   const sum = (conv && conv.sum) || {};
@@ -14570,6 +14645,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
   if (!Array.isArray(ui.bands)) ui.bands = null;
   const saveUI = () => { try { localStorage.setItem(uiKey, JSON.stringify(ui)); } catch {} };
   const cutoff = () => { const d = (PERIODS.find(p => p[0] === ui.p) || [0, 0])[1]; return d ? Date.now() - d * 86400000 : 0; };
+  if (!sq) { $('_tr_status').textContent = 'Loading saved trends…'; await trDrivePull(); if (!alive()) return; }
   const db = db0();
   const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size))); };
   const inView = () => water.filter(w => w.g === ui.g && (!cutoff() || w.ts >= cutoff()));
@@ -14596,7 +14672,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
   async function scan() {
     if (scanning || !alive()) { status(); return; }
     scanning = true; stop = false;
-    let since = 0;
+    let since = 0, nNew = 0;
     while (!stop && alive()) {
       const q = queue();
       if (!q.length) break;
@@ -14611,11 +14687,13 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
         if (driveAuthExpired(e)) { stop = true; break; }
         db[w.f.id] = { v: TREND_V, sz: w.f.size != null ? String(w.f.size) : null, t: w.ts, b: {}, c: {}, fail: 1 };
       }
-      save();
+      save(); nNew++;
+      if (!sq) trDrivePush();
       if (++since >= 3) { since = 0; draw(); }
     }
     scanning = false;
     save(true);
+    if (!sq && nNew) trDrivePush(true);
     if (!sq) { try { trPushFocus(); } catch (e) {} }   // squad trends never set your in-boat focus
     if (alive()) { draw(); status(); }
   }
