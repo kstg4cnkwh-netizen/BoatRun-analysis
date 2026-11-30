@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_08">
+<meta name="br-build" content="Analyser_261130_09">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16942,15 +16942,29 @@ function tlSuggest(D){
   else if(type==='sharp')picks=lib.filter(x=>x.e>=7).sort((p,q)=>p.load-q.load);
   return{type,title:T,why,picks:picks.slice(0,3),hint:HINT,opt};
 }
-function tlReady(w){
-  if(!w)return null;const v=[];
-  if(w.sleep>0)v.push(+w.sleep);if(w.sore>0)v.push(6-w.sore);if(w.energy>0)v.push(+w.energy);
-  return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;
+/* 30 Nov: READINESS now uses resting HR and HRV, against your own baseline
+   (average of the 28 days before, needs 5+ days), and they count double:
+     HRV : 3 + (% above baseline)/7.5  -> +15% = 5, -15% = 1
+     RHR : 3 - (bpm above baseline)/2.5 -> 5 bpm lower = 5, 5 bpm higher = 1
+   Sleep, energy and (6 - soreness) count once each. Score = weighted average,
+   1-5; good 3.7+, ok 2.7+, poor below. No baseline yet = left out. */
+function tlBase(key,f){let s=0,n=0;for(let i=1;i<=28;i++){const r=WELLNESS[tlAddDays(key,-i)];if(r&&r[f]>0){s+=+r[f];n++;}}return n>=5?s/n:null;}
+function tlReadyParts(w,key){
+  if(!w)return null;
+  if(key==null){try{for(const k in WELLNESS)if(WELLNESS[k]===w){key=k;break;}}catch(e){}}
+  let sum=0,wt=0;const P={};const add=(k,v,x)=>{v=Math.max(1,Math.min(5,v));P[k]=v;sum+=v*x;wt+=x;};
+  if(w.sleep>0)add('sleep',+w.sleep,1);if(w.sore>0)add('sore',6-w.sore,1);if(w.energy>0)add('energy',+w.energy,1);
+  if(key){
+    if(w.hrv>0){const b=tlBase(key,'hrv');if(b){add('hrv',3+((w.hrv-b)/b)/0.075,2);P.hrvBase=b;}}
+    if(w.rhr>0){const b=tlBase(key,'rhr');if(b){add('rhr',3-(w.rhr-b)/2.5,2);P.rhrBase=b;}}
+  }
+  if(!wt)return null;P.score=sum/wt;return P;
 }
+function tlReady(w,key){const p=tlReadyParts(w,key);return p?p.score:null;}
 function tlReadyCol(r){return r>=3.7?'#27ae60':(r>=2.7?'#e6a100':'#e74c3c');}
 /* 25 Nov: check-in word and its numbers, for the calendar, day panel and chart hover */
 function tlReadyWord(r){return r>=3.7?'good':(r>=2.7?'ok':'poor');}
-function tlCkParts(w){if(!w)return [];return [w.sleep>0?'Sleep '+w.sleep+'/5'+(w.sleepScore>0?' (score '+w.sleepScore+(w.sleepH>0?', '+w.sleepH+' h':'')+')':(w.sleepH>0?' ('+w.sleepH+' h)':'')):'',w.sore>0?'Soreness '+w.sore+'/5':'',w.energy>0?'Energy '+w.energy+'/5':'',w.rhr>0?'Resting HR '+w.rhr:'',w.hrv>0?'HRV '+w.hrv:''].filter(Boolean);}
+function tlCkParts(w){if(!w)return [];const _rp=tlReadyParts(w)||{};const _bl=(v,b,u)=>b?' (usual '+Math.round(b)+u+')':'';return [w.sleep>0?'Sleep '+w.sleep+'/5'+(w.sleepScore>0?' (score '+w.sleepScore+(w.sleepH>0?', '+w.sleepH+' h':'')+')':(w.sleepH>0?' ('+w.sleepH+' h)':'')):'',w.sore>0?'Soreness '+w.sore+'/5':'',w.energy>0?'Energy '+w.energy+'/5':'',w.rhr>0?'Resting HR '+w.rhr+_bl(w.rhr,_rp.rhrBase,''):'',w.hrv>0?'HRV '+w.hrv+_bl(w.hrv,_rp.hrvBase,''):''].filter(Boolean);}
 function tlFormWord(ratio,chronic){
   if(chronic<30)return['Building history','var(--muted)'];
   return ratio<0.8?['Low','#1E88E5']:ratio<=1.4?['Optimal','#27ae60']:['High','#e74c3c'];
