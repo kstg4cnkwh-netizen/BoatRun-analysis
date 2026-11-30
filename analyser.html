@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_14">
+<meta name="br-build" content="Analyser_261130_15">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13838,6 +13838,9 @@ const TR_SKIP = { hr: 1 };
    instead: each session's average in each 2-spm rate band against its speed in that
    band (so rate is still held equal), pooled over the bands. Needs 3+ sessions. */
 const TR_BETWEEN = { ctime: 1 }, TR_BETWEEN_MIN = 3;
+/* 30 Nov: metrics whose good direction is set by what they mean, not by the speed
+   comparison (Catch Timing: 100% = one clean dip, the crew together). */
+const TR_GOOD_DIR = { ctime: 1 };
 function trBetween(dl, k) {
   const byB = {};
   dl.forEach(d => { Object.keys(d.b || {}).forEach(b => { const m = d.b[b].m || {}; const x = m[k], v = m.pace; if (isFinite(x) && isFinite(v)) (byB[b] || (byB[b] = [])).push({ x, v, d }); }); });
@@ -14798,6 +14801,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
         if (Math.abs(x.tr) < 0.5) return '<span style="color:var(--muted);">steady</span>';
         let goodDir = null;   // +1: rising goes with faster
         if (x.pace) goodDir = 1;
+        else if (TR_GOOD_DIR[x.m.k]) goodDir = TR_GOOD_DIR[x.m.k];
         else { const c = _pcCls(x.o.r, x.o.dof + 2, 0); if (c.t !== 'noise' && c.t !== 'n/a') goodDir = x.o.r > 0 ? 1 : -1; }
         const up = x.tr > 0, word = x.pace ? (up ? 'faster' : 'slower') : (x.o.neg ? (up ? 'less negative' : 'more negative') : (up ? 'higher' : 'lower'));
         if (goodDir == null) return '<span style="color:var(--muted);">' + (up ? '▲' : '▼') + ' ' + word + '</span>';
@@ -14871,6 +14875,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
     // good direction from the drivers table (pace: faster is better)
     let goodDir = null;
     if (isP) goodDir = 1;
+    else if (TR_GOOD_DIR[met.k]) goodDir = TR_GOOD_DIR[met.k];
     else { const o = _drv[met.k]; if (o && isFinite(o.r)) { const c = _pcCls(o.r, o.dof + 2, 0); if (c.t !== 'noise' && c.t !== 'n/a') goodDir = o.r > 0 ? 1 : -1; } }
     const C = pal();
     let t0 = Infinity, t1 = -Infinity, v0 = Infinity, v1 = -Infinity;
@@ -14910,7 +14915,7 @@ async function showTrendsModal(host, sq) {   // 21 Nov: sq = squad code - trends
       const f = fit(arr);
       let txt = arr.length + ' session' + (arr.length === 1 ? '' : 's');
       if (f) {
-        const ta = arr[0].t, tb = arr[arr.length - 1].t, fa = f(ta), fb = f(tb);
+        const ta = arr[0].t, tb = arr[arr.length - 1].t, _cl = v => met.k === 'ctime' ? Math.max(0, Math.min(100, v)) : v, fa = _cl(f(ta)), fb = _cl(f(tb));   // 30 Nov: Catch Timing never past 100%
         ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = col; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.moveTo(X(ta), Y(fa)); ctx.lineTo(X(tb), Y(fb)); ctx.stroke(); ctx.restore();
         const ch = fb - fa, rel = Math.abs(ch) / (Math.abs(fa) || 1);
