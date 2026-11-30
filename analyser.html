@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_06">
+<meta name="br-build" content="Analyser_261130_08">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4451,7 +4451,8 @@ window.importSectorsFile=function(after){
       added++;
     });
     if(added){saveSectors();if(SESSIONS.length)renderSectors();}
-    toast(added?('Imported '+added+' sector'+(added>1?'s':'')+(skipped?' · '+skipped+' already saved':'')+' — tap Scan all for past results'):'No new sectors (already saved)',4000);
+    toast(added?('Imported '+added+' sector'+(added>1?'s':'')+(skipped?' · '+skipped+' already saved':'')):'No new sectors (already saved)',4000);
+    if(added&&AnalyserDrive.isSignedIn())setTimeout(()=>{if(confirm('Scan all Drive sessions for past results on the imported sector'+(added>1?'s':'')+'?'))runSectorScan(null);},300);
     if(typeof after==='function')after();
   };
   inp.click();
@@ -5376,7 +5377,8 @@ function crsADownload(i){
   const cur=SECTORS_DB.find(s=>s.id===x.id),id=cur?('sec_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)):x.id;
   SECTORS_DB.push({id,name:String(x.name||'Course').slice(0,60),created:new Date().toISOString(),origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,best:null,results:[],rev:Date.now()});
   saveSectors();try{if(SESSIONS.length)renderSectors();}catch(e){}try{renderStartSectors();}catch(e){}
-  toast('Added to your sectors · '+(x.name||'Course')+' — tap Scan all for past results',4000);
+  toast('Added to your sectors · '+(x.name||'Course'),4000);
+  if(AnalyserDrive.isSignedIn())setTimeout(()=>{if(confirm('Scan all Drive sessions for "'+(x.name||'Course')+'"?'))runSectorScan(id);},300);
   if(it.file&&(_crsA.lines||[]).some(c=>c.file===it.file))crsAAddLines(c=>c.file===it.file,true);
   crsADraw();
 }
@@ -5967,20 +5969,14 @@ function crsMiniDraw(){
        (2) courses on several continents average out near Africa. Now: wait until the
        map has a size (and refit whenever it changes), and when the courses spread
        across the world, show the whole world centred on where most of them are. */
+    /* 30 Nov: always the whole world (every rowing area, NZ to Alaska), whatever
+       courses there are - never zoomed in on them. Fitted once the card has a size,
+       and again if its size changes. */
     const crsWorld=()=>{try{
       if(!_crsMini||_crsMini.getContainer()!==el)return;
       _crsMini.invalidateSize();
       const sz=_crsMini.getSize();if(sz.x<20||sz.y<20)return;
-      const wz=Math.max(-1,Math.log2(sz.x/256));
-      if(!pts.length){_crsMini.setView([5,150],wz,{animate:false});return;}
-      const lons=pts.map(p=>p[1]),lats=pts.map(p=>p[0]);
-      let sx=0,sy=0;lons.forEach(l=>{sx+=Math.cos(l*Math.PI/180);sy+=Math.sin(l*Math.PI/180);});
-      const cLon=Math.atan2(sy,sx)*180/Math.PI;
-      const rel=lons.map(l=>((l-cLon+540)%360)-180),span=Math.max(...rel)-Math.min(...rel);
-      if(span>90){
-        const cLat=Math.max(-40,Math.min(40,lats.reduce((a,b)=>a+b,0)/lats.length));
-        _crsMini.setView([cLat,cLon],wz,{animate:false});
-      }else _crsMini.fitBounds(L.latLngBounds(pts),{padding:[16,16],maxZoom:3,animate:false});
+      _crsMini.fitBounds([[-50,-170],[72,190]],{padding:[6,6],animate:false});
     }catch(e){}};
     crsWorld();setTimeout(crsWorld,120);
     try{
@@ -6160,7 +6156,25 @@ function _secCmpRenderPicker(){
   const c=_secCmp;if(!c)return;
   const sec=c.sec, body=document.getElementById('_seccmp_body');
   const res=(sec.results||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)||a.startT-b.startT);
-  if(!res.length){body.innerHTML='<div class="sz-loading">No results for this sector yet. Use Scan all.</div>';return;}
+  if(!res.length){
+    /* 30 Nov: said "Use Scan all" but there was no such button - scan from here. */
+    body.innerHTML='<div class="sz-loading">No results for this sector yet.</div>'
+      +'<div style="text-align:center;margin:8px 0 4px;"><button class="hbtn" id="_seccmp_scan" style="font-size:13px;padding:10px 16px;">'+(_sectorScanBusy?'Scanning\u2026':'SCAN DRIVE SESSIONS FOR THIS SECTOR')+'</button></div>'
+      +'<div style="font-size:11px;color:var(--muted);text-align:center;">Looks through every on-water session in your Google Drive.</div>';
+    const b=document.getElementById('_seccmp_scan');
+    if(b)b.onclick=async e=>{
+      e.stopPropagation();
+      if(_sectorScanBusy)return;
+      if(!AnalyserDrive.isSignedIn()){toast('Sign in to Google Drive to scan sessions');return;}
+      const id=sec.id;
+      const poll=setInterval(()=>{const t=document.getElementById('sectorlbl');if(b.isConnected&&t&&t.textContent)b.textContent=t.textContent;},500);
+      b.disabled=true;b.textContent='Scanning\u2026';
+      try{await runSectorScan(id);}catch(err){}
+      clearInterval(poll);
+      if(_secCmp&&_secCmp.sec&&_secCmp.sec.id===id){const fresh=SECTORS_DB.find(x=>x.id===id);if(fresh)_secCmp.sec=fresh;_secCmpRenderPicker();}
+    };
+    return;
+  }
   const td='padding:5px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11px;';
   let h='<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Select up to '+SECTOR_CMP_MAX+' sessions</div>';
   h+='<div class="twrap" style="max-height:340px;margin-bottom:10px;"><table style="width:100%;"><thead><tr><th></th><th style="text-align:left;">Date</th><th style="text-align:left;">Session</th><th>Time</th><th>Pace</th><th>Rate</th></tr></thead><tbody>';
