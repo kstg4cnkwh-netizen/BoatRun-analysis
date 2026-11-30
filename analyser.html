@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_18">
+<meta name="br-build" content="Analyser_261130_19">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15705,7 +15705,9 @@ window.showWorkoutsModal=function(opts){
       +'<input type="text" class="setup-input" id="_wkt_name" maxlength="40" placeholder="Workout name" value="'+esc(edit.name||'')+'">'
       +'<textarea class="setup-input" id="_wkt_note" rows="3" maxlength="2000" placeholder="Notes (optional) — shown in Metrics when the workout is loaded" style="resize:vertical;min-height:54px;">'+esc(edit.note||'')+'</textarea>'
       +'<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;"><label for="_wkt_rpe" style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#555;flex:1;">PLANNED EFFORT <span style="font-weight:500;letter-spacing:0;">of the work pieces, for Training load</span></label>'
-      +'<select id="_wkt_rpe" class="setup-input" style="width:auto;margin:0;">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<option value="'+n+'"'+((edit.rpe||7)===n?' selected':'')+'>'+n+(n===1?' easy':n===10?' flat out':'')+'</option>').join('')+'</select></div>';
+      +'<select id="_wkt_rpe" class="setup-input" style="width:auto;margin:0;">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<option value="'+n+'"'+((edit.rpe||7)===n?' selected':'')+'>'+n+(n===1?' easy':n===10?' flat out':'')+'</option>').join('')+'</select></div>'
+      +'<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;"><label for="_wkt_load" style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#555;flex:1;">USUAL LOAD <span style="font-weight:500;letter-spacing:0;">your watch\u2019s load for the whole workout (blank = estimate)</span></label>'
+      +'<input id="_wkt_load" type="number" inputmode="numeric" min="0" max="3000" class="setup-input" style="width:90px;margin:0;" placeholder="'+(tlWktLoad({...edit,load:0},0).load||'')+'" value="'+(edit.load>0?edit.load:'')+'"></div>';   // 30 Nov
     if(!st.length)h+='<div style="color:#bbb;font-size:11px;padding:8px 0;">Add steps below.</div>';
     const hasWarm=!erg&&st[0]&&st[0].type==='warmup';
     const hasCool=!erg&&st[st.length-1]&&st[st.length-1].type==='cooldown';
@@ -15729,7 +15731,9 @@ window.showWorkoutsModal=function(opts){
     const nt=document.getElementById('_wkt_note');
     if(nt)nt.oninput=()=>{edit.note=nt.value;};
     const _rp=document.getElementById('_wkt_rpe');
-    if(_rp)_rp.onchange=()=>{edit.rpe=+_rp.value||7;};
+    if(_rp)_rp.onchange=()=>{edit.rpe=+_rp.value||7;const _l=document.getElementById('_wkt_load');if(_l)_l.placeholder=tlWktLoad({...edit,load:0},0).load||'';};
+    const _ld=document.getElementById('_wkt_load');
+    if(_ld)_ld.oninput=()=>{const v=Math.max(0,Math.min(3000,Math.round(+_ld.value||0)));if(v)edit.load=v;else delete edit.load;};   // 30 Nov: typed usual load
   };
   /* + NEW WORKOUT (list or calendar): pick a type first. Only CUSTOM opens
      the full step builder. Works for on-water and erg. */
@@ -16853,8 +16857,9 @@ function tlWktLoad(w,rpe){
     load+=m*tlW(s.type==='work'?e:(s.type==='rest'?2:3));min+=m;
   });
   walk(w.steps,1);
-  const c=_tlCal.eff;
-  return{load:Math.round(load*(c?c.k:1)),min:Math.round(min)};
+  if(!rpe&&w.load>0)return{load:Math.round(+w.load),min:Math.round(min),usual:1};   // 30 Nov: the workout's typed usual load
+  const c=_tlCal.eff||_tlCal.est;   // 30 Nov: Garmin-shaped curve (hard sessions read low on one flat factor)
+  return{load:Math.round(c?loadCalApply(c,load,min):load),min:Math.round(min)};
 }
 /* 19 Nov: a planned workout rowed before starts from its last actual load and
    time (matched by workout name in the session file name). A typed effort on
@@ -16876,7 +16881,9 @@ function tlPlanFor(day){
   const last=tlLastByWkt();
   return ids.map(id=>{
     const w=(W||[]).find(x=>x&&x.id===id&&!x.deleted);if(!w)return null;
-    const key='p'+day+'_'+id,ov=+((SESS_LOAD[key]||{}).rpe)||0,r=tlWktLoad(w,ov);
+    const key='p'+day+'_'+id,ov=+((SESS_LOAD[key]||{}).rpe)||0,r=tlWktLoad(w,ov),dl=+((SESS_LOAD[key]||{}).load)||0;
+    if(dl>0)return{w,key,ov,rpe:ov||rpeOf(w),load:dl,min:r.min,dl:1};   // 30 Nov: load typed for this day
+    if(r.usual)return{w,key,ov,rpe:rpeOf(w),load:r.load,min:r.min,usual:1};
     const pv=!ov&&(last[tlWktNorm(w.name)]||last[tlWktNorm(String(w.name||'').replace(/[^a-zA-Z0-9\s\-]/g,'').slice(0,24))]);
     if(pv)return{w,key,ov,rpe:rpeOf(w),load:pv.load,min:pv.min||r.min,last:pv.day};
     return{w,key,ov,rpe:ov||rpeOf(w),load:r.load,min:r.min};
@@ -17192,7 +17199,8 @@ function renderLoadPanel(){
     h+='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:5px 0;border-top:1px solid var(--border);">'
       +'<span style="flex:1;min-width:120px;"><span style="font-size:10px;font-weight:800;letter-spacing:.06em;opacity:.7;">PLANNED</span> '+_secEsc(_wktDispName(p.w))+' &middot; '+p.min+' min</span>'
       +'<select data-tl-prpe="'+p.key+'" data-tl-def="'+rpeOf(p.w)+'" style="'+IN+'">'+opts+'</select>'
-      +'<span style="min-width:96px;text-align:right;"><b>'+p.load+'</b> <span style="color:var(--muted);">'+(p.ov&&p.ov!==rpeOf(p.w)?'adjusted':'planned')+'</span></span></div>';
+      +'<input data-tl-pload="'+p.key+'" type="number" inputmode="numeric" min="0" max="3000" placeholder="Load" title="Type the load for this day" value="'+(p.dl?p.load:'')+'" style="'+IN+'width:80px;">'
+      +'<span style="min-width:96px;text-align:right;"><b>'+p.load+'</b> <span style="color:var(--muted);">'+(p.dl?'entered':p.usual?'usual':p.last?'last time':(p.ov&&p.ov!==rpeOf(p.w)?'adjusted':'planned'))+'</span></span></div>';
   });
   const it=tlItems()[day];
   ((it&&it.list)||[]).filter(x=>x.type==='other').forEach(x=>{const L=tlOtherLoad(x);
@@ -17211,6 +17219,7 @@ function renderLoadPanel(){
   const gr=document.getElementById('tl-gcrest');if(gr)gr.onclick=gcRestoreModal;
   const gc=document.getElementById('tl-gc');if(gc)gc.onclick=()=>{if(gcIsOn())gcDisconnect();else gcConnect();};
   el.querySelectorAll('[data-tl-prpe]').forEach(s=>{s.onchange=()=>tlSetSess(s.dataset.tlPrpe,{rpe:(+s.value===+s.dataset.tlDef)?0:+s.value});});
+  el.querySelectorAll('[data-tl-pload]').forEach(s=>{s.onchange=()=>{const v=Math.max(0,Math.min(3000,Math.round(+s.value||0)));tlSetSess(s.dataset.tlPload,{load:v});};});   // 30 Nov
   el.querySelectorAll('[data-tl-plan]').forEach(b=>{b.onclick=()=>{try{planAdd(todayK,b.dataset.tlPlan);}catch(e){}try{renderStartupCalendar();}catch(e){}renderLoadPanel();};});
   const tb=document.getElementById('tl-btp');if(tb)tb.onclick=btpOpen;
   const rb=document.getElementById('tl-rpe');if(rb)rb.onclick=e=>{e.preventDefault();rpeOpen();};
