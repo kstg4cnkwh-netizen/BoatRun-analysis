@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261130_24">
+<meta name="br-build" content="Analyser_261201_01">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3101,7 +3101,7 @@ function sessionToAnalyserFmt(s) {
     _origWlm=ow.length?ow:null;
   }
   const glaps = (s.garminLaps||[]).map(l=>({ lap:l.n, distance_m:l.dist, time_s:l.time, pace_s_per_500m:l.pace, avg_hr_bpm:l.avgHr, max_hr_bpm:l.maxHr, calories:l.cal, strokes:l.garminStrokes, avg_spm:l.garminAvgSpm, avg_stroke_dist_m:l.avgStrokeDist }));
-  const gpsTrace = (s.gpsTrace||[]).filter(p=>p.lat!=null&&p.lon!=null).map(p=>({ lat:p.lat, lon:p.lon, t:p.t, dist:p.dist }));
+  const gpsTrace = gpsRepairBursts((s.gpsTrace||[]).filter(p=>p.lat!=null&&p.lon!=null).map(p=>({ lat:p.lat, lon:p.lon, t:p.t, dist:p.dist })));
   return { sum, strokes, hr, laps, glaps, gpsTrace,
     workoutLapMetrics: wlm.length ? wlm : null,
     workoutId: s.workoutId || null,
@@ -3998,6 +3998,36 @@ function mergeSectors(a,b){
     map[s.id]={...c,results:Object.values(res),best:sectorPickBest(c.best,s.best)};
   });
   return Object.values(map).map(s=>{sectorDedupe(s);return s;});
+}
+/* 1 Dec: when the phone app is frozen (screen locked, app in the background) the
+   GPS fixes queue up and arrive together when it wakes, all stamped with the
+   arrival time: a gap of a minute or more, then dozens of points within a
+   fraction of a second. Positions are fine; only the times are wrong. Spread
+   those points evenly across the gap (about 1 s apart, as they were taken) and
+   give them their real distance, so sectors, records and replays see a normal
+   track instead of a 70 s "pause" and a teleport. */
+function gpsRepairBursts(tr){
+  if(!Array.isArray(tr)||tr.length<5)return tr;
+  const R=6371000,k=Math.PI/180,step=(a,b)=>Math.hypot((b.lon-a.lon)*k*R*Math.cos(a.lat*k),(b.lat-a.lat)*k*R);
+  let addDist=0,fixed=0;
+  for(let i=1;i<tr.length;i++){
+    if(addDist&&tr[i].dist!=null)tr[i].dist+=addDist;
+    const gap=tr[i].t-tr[i-1].t;
+    if(!(gap>5000))continue;
+    let r=1;while(i+r<tr.length&&tr[i+r].t-tr[i+r-1].t<250)r++;
+    if(r<3)continue;
+    const nxt=tr[i+r],t0=tr[i-1].t,t1=(nxt&&nxt.t-tr[i+r-1].t<5000)?nxt.t:tr[i+r-1].t;
+    const d0=tr[i-1].dist,oldEnd=tr[i+r-1].dist;let cum=0;
+    for(let q=0;q<r;q++){
+      const p=tr[i+q];p.t=Math.round(t0+(q+1)*(t1-t0)/(r+1));
+      cum+=step(tr[i+q-1],p);
+      if(d0!=null&&p.dist!=null)p.dist=d0+cum;
+    }
+    if(d0!=null&&oldEnd!=null)addDist+=(d0+cum)-(oldEnd+addDist);
+    fixed+=r;i+=r-1;
+  }
+  if(fixed)try{console.log('[GPS] respread '+fixed+' late fixes');}catch(e){}
+  return tr;
 }
 function sectorXY(lat,lon,o){const R=6371000,k=Math.PI/180;return [(lon-o.lon)*k*R*Math.cos(o.lat*k),(lat-o.lat)*k*R];}
 function sectorLatLon(x,y,o){const R=6371000,k=Math.PI/180;return [o.lat+y/(R*k),o.lon+x/(R*k*Math.cos(o.lat*k))];}
