@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261201_01">
+<meta name="br-build" content="Analyser_261202_01">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1005,6 +1005,7 @@ const AnalyserAuth = {
   _notify() { this._listeners.forEach(fn => { try { fn(this.user); } catch {} }); },
   init() {
     fbAuth.onAuthStateChanged(async (u) => {
+        try { _sqTok = ''; _sqTokExp = 0; sqTokKick(); } catch (e) {}
       this.user = u;
       if (u) { await this._syncEntitlement(); } else { setTier('basic'); }
       this._notify();
@@ -6873,8 +6874,26 @@ function sqProxy(code, sub, extra){
     const c = (code||'').trim().toUpperCase();
     let u = SQUAD_WORKER + '/squad/' + c + '/' + sub + '?pw=' + encodeURIComponent(getSquadPw(c));
     if (extra) u += '&' + extra;
+    if (_sqTok) u += '&auth=' + encodeURIComponent(_sqTok);
+    sqTokKick();
     return u;
 }
+
+/* 2 Dec: squad session reads carry your sign-in (Firebase ID token) so the squad server can show
+   every session to the squad's owner and coaches, and only your own to anyone else. */
+var _sqTok = '', _sqTokExp = 0, _sqTokP = null;
+function sqTokKick() {
+    try {
+        const u = (typeof fbAuth !== 'undefined' && fbAuth) ? fbAuth.currentUser : null;
+        if (!u) { _sqTok = ''; _sqTokExp = 0; return Promise.resolve(''); }
+        if (_sqTok && Date.now() < _sqTokExp) return Promise.resolve(_sqTok);
+        if (_sqTokP) return _sqTokP;
+        _sqTokP = u.getIdToken().then(t => { _sqTok = t || ''; _sqTokExp = Date.now() + 45 * 60000; _sqTokP = null; return _sqTok; }).catch(() => { _sqTokP = null; return ''; });
+        return _sqTokP;
+    } catch (e) { return Promise.resolve(''); }
+}
+function sqAuthQ() { return _sqTok ? '?auth=' + encodeURIComponent(_sqTok) : ''; }
+setTimeout(sqTokKick, 3000); setInterval(sqTokKick, 10 * 60000);
 // 'ok' | 'bad' | 'offline'
 async function checkSquadPw(code, pw){
     const c = (code||'').trim().toUpperCase();
@@ -7105,6 +7124,7 @@ function promptSquadCode(){
 // Shared listing for a squad. Uses /idx (works with a password query) and
 // falls back to the old shallow listing for squads created before /idx.
 async function fetchSquadMetas(code) {
+    await sqTokKick();
     let metas = [];
     try {
         const ri = await fetch(sqProxy(code, 'idx'));
@@ -7466,9 +7486,9 @@ function showSquadPicker(code, metas, desc) {
             del.textContent = '…'; del.disabled = true;
             try {
                 await Promise.all([
-                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/coach_sessions/' + m.id + '.json', { method: 'DELETE' }),
-                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/coach_sessions/' + m.id + '_meta.json', { method: 'DELETE' }),
-                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/idx/' + m.id + '.json', { method: 'DELETE' })
+                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/coach_sessions/' + m.id + '.json' + sqAuthQ(), { method: 'DELETE' }),
+                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/coach_sessions/' + m.id + '_meta.json' + sqAuthQ(), { method: 'DELETE' }),
+                    fetch('https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/squads/' + code + '/idx/' + m.id + '.json' + sqAuthQ(), { method: 'DELETE' })
                 ]);
                 row.remove();
             } catch (e2) { toast('Delete failed: ' + e2.message); del.textContent = '🗑'; del.disabled = false; }
