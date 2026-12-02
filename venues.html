@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="br-build" content="venues_261202_01">
+<title>BoatRun venues</title>
+<meta name="description" content="Official BoatRun race courses and timed stretches. Everyone rowing there is timed on the same sector, so PBs, squads and Head to Heads line up.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #0B1020; color: #fff; font-family: var(--ui); display: flex; justify-content: center; padding: calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  main { width: 100%; max-width: 760px; }
+  .brand { font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #7FB8FF; margin-bottom: 18px; }
+  .brand a { color: inherit; text-decoration: none; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+  .sub { font-size: 15px; color: #C9D2E8; margin-bottom: 16px; line-height: 1.45; }
+  #map { height: 320px; border-radius: 16px; overflow: hidden; margin-bottom: 12px; background: #161D33; }
+  .bar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .bar input { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid #2A3557; background: #161D33; color: #fff; font-size: 16px; padding: 0 14px; }
+  .bar button { flex: 0 0 auto; min-height: 48px; border-radius: 12px; border: 2px solid #1E88E5; background: transparent; color: #fff; font-size: 15px; font-weight: 800; padding: 0 14px; cursor: pointer; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 6px; -webkit-overflow-scrolling: touch; }
+  .chip { flex: 0 0 auto; padding: 8px 12px; border-radius: 16px; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; background: #161D33; border: 1px solid #2A3557; color: #C9D2E8; }
+  .chip.on { background: #1E88E5; border-color: #1E88E5; color: #fff; }
+  .area { font-size: 12px; font-weight: 800; letter-spacing: .1em; color: #7FB8FF; margin: 16px 2px 8px; text-transform: uppercase; }
+  .row { background: #161D33; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; cursor: pointer; border: 2px solid transparent; }
+  .row.sel { border-color: #ff2fd0; }
+  .row .n { font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .d { font-size: 13px; color: #C9D2E8; margin-top: 2px; }
+  .row .g { flex: 1; min-width: 0; }
+  .open { flex: 0 0 auto; text-decoration: none; background: #fc4c02; color: #fff; font-size: 13px; font-weight: 800; letter-spacing: .03em; border-radius: 10px; padding: 9px 12px; white-space: nowrap; }
+  .note { font-size: 13px; line-height: 1.5; color: #C9D2E8; margin-top: 18px; }
+  .note a { color: #7FB8FF; }
+  .err { color: #ff8a80; font-size: 15px; line-height: 1.5; }
+  .leaflet-tooltip { font-family: var(--ui); }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><a href="https://boatrun.au">BOATRUN</a></div>
+  <h1>Venues</h1>
+  <div class="sub">Official race courses and timed stretches. Everyone rowing there is timed on the same sector, so PBs, squads and Head to Heads line up. Venues near you appear in BoatRun by themselves.</div>
+  <div id="map"></div>
+  <div class="bar"><input id="q" type="search" placeholder="Search venues or areas"><button id="near">Near me</button></div>
+  <div class="chips" id="chips"></div>
+  <div id="list"><div class="note">Loading venues…</div></div>
+  <div class="note">Lanes and hazards come from clubs: in BoatRun, NAVIGATION ▸ follow your club. Want a venue added? <a href="mailto:support@boatrun.au?subject=New%20BoatRun%20venue">Tell us</a>.</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(async function () {
+  const DB = 'https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/';
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const km = m => m >= 1000 ? (m / 1000).toFixed(m % 1000 ? 2 : 0) + ' km' : m + ' m';
+  const want = (new URLSearchParams(location.search).get('v') || '').replace(/[^A-Za-z0-9_-]/g, '');
+  const listEl = document.getElementById('list'), chipsEl = document.getElementById('chips'), qEl = document.getElementById('q');
+  let items = [], area = 'all', me = null, sel = want || null, line = null;
+  const tiles = {};
+
+  let map = null, fg = null;
+  try {
+    map = L.map('map', { zoomControl: true, attributionControl: true, worldCopyJump: true });
+    map.attributionControl.setPrefix('');
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' }).addTo(map);
+    fg = L.featureGroup().addTo(map);
+    map.setView([-25, 134], 3);
+  } catch (e) { document.getElementById('map').style.display = 'none'; }
+
+  const R = 6371000, k = Math.PI / 180;
+  const pts = v => { const o = v.origin, cs = Math.cos(o.lat * k); return v.ref.map(p => [o.lat + p[1] / (k * R), o.lon + p[0] / (k * R * cs)]); };
+  const dist = (a, b) => { const dl = (b[0] - a[0]) * k, dn = (b[1] - a[1]) * k, x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * k) * Math.cos(b[0] * k) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  async function tile(t) {
+    if (tiles[t]) return tiles[t];
+    try { const r = await fetch(DB + 'venues/' + t + '.json'); tiles[t] = r.ok ? ((await r.json()) || {}) : {}; } catch (e) { tiles[t] = {}; }
+    return tiles[t];
+  }
+  async function course(it) { const T = await tile(it.t), v = T[it.vid]; return v && !v.deleted && v.origin && Array.isArray(v.ref) && v.ref.length > 1 ? v : null; }
+
+  try {
+    const r = await fetch(DB + 'venueNames.json');
+    if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
+    const d = (await r.json()) || {};
+    items = Object.keys(d).map(vid => { const x = d[vid] || {}; return { vid, n: String(x.n || 'Course'), a: String(x.a || '') || 'Other', t: String(x.t || ''), d: Math.round(+x.d || 0), o: Array.isArray(x.o) ? [+x.o[0], +x.o[1]] : null }; }).filter(x => x.t.length === 4);
+  } catch (e) { listEl.innerHTML = '<div class="err">' + esc(e.message || e) + '</div>'; return; }
+  /* older venues have no start position in the list: take it from their tile */
+  await Promise.all(items.filter(x => !x.o).map(async x => { const v = await course(x); if (v) x.o = pts(v)[0]; }));
+
+  function shown() {
+    const q = qEl.value.trim().toLowerCase();
+    let s = items.filter(x => (area === 'all' || x.a === area) && (!q || (x.n + ' ' + x.a).toLowerCase().includes(q)));
+    if (me) s.forEach(x => { x.km = x.o ? dist(me, x.o) : 1e12; });
+    return s;
+  }
+  function draw(fit) {
+    const areas = [...new Set(items.map(x => x.a))].sort((a, b) => a.localeCompare(b));
+    chipsEl.innerHTML = areas.length > 1 ? ['all'].concat(areas).map(a => '<button class="chip' + (a === area ? ' on' : '') + '" data-a="' + esc(a) + '">' + (a === 'all' ? 'All areas' : esc(a)) + '</button>').join('') : '';
+    const s = shown();
+    let h = '';
+    if (!items.length) h = '<div class="note">No venues yet.</div>';
+    else if (!s.length) h = '<div class="note">No venues match.</div>';
+    else if (me) {
+      h += '<div class="area">Nearest first</div>';
+      s.sort((a, b) => a.km - b.km).forEach(x => { h += rowHtml(x, x.km < 1e11 ? (x.km < 1000 ? Math.round(x.km) + ' m away' : Math.round(x.km / 1000) + ' km away') + ' · ' + esc(x.a) : esc(x.a)); });
+    } else {
+      const g = {}; s.forEach(x => (g[x.a] = g[x.a] || []).push(x));
+      Object.keys(g).sort((a, b) => a.localeCompare(b)).forEach(a => { h += '<div class="area">' + esc(a) + '</div>'; g[a].sort((p, q) => p.n.localeCompare(q.n)).forEach(x => { h += rowHtml(x, ''); }); });
+    }
+    listEl.innerHTML = h;
+    if (map && fg) {
+      fg.clearLayers();
+      const b = [];
+      s.forEach(x => { if (!x.o) return; b.push(x.o); L.circleMarker(x.o, { radius: 7, color: '#fff', weight: 2, fillColor: x.vid === sel ? '#ff2fd0' : '#fc4c02', fillOpacity: 1 }).bindTooltip(x.n).on('click', () => pick(x.vid, true)).addTo(fg); });
+      if (me) L.circleMarker(me, { radius: 6, color: '#fff', weight: 2, fillColor: '#1E88E5', fillOpacity: 1 }).bindTooltip('You').addTo(fg);
+      if (fit && b.length) map.fitBounds(L.latLngBounds(me ? b.concat([me]) : b), { padding: [24, 24], maxZoom: 12 });
+    }
+  }
+  function rowHtml(x, extra) {
+    return '<div class="row' + (x.vid === sel ? ' sel' : '') + '" data-v="' + esc(x.vid) + '" id="v_' + esc(x.vid) + '"><div class="g"><div class="n">' + esc(x.n) + '</div><div class="d">' + km(x.d) + (extra ? ' · ' + extra : '') + '</div></div>'
+      + '<a class="open" href="boatrunmetrics://venue?v=' + encodeURIComponent(x.vid) + '">Open in BoatRun</a></div>';
+  }
+  async function pick(vid, scroll) {
+    sel = vid; draw(false);
+    const it = items.find(x => x.vid === vid); if (!it) return;
+    if (scroll) { const el = document.getElementById('v_' + vid); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    const v = await course(it); if (!v || !map) return;
+    if (line) map.removeLayer(line);
+    const p = pts(v);
+    line = L.polyline(p, { color: '#ff2fd0', weight: 5, opacity: .95 }).bindTooltip(v.name || it.n).addTo(map);
+    L.circleMarker(p[p.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#e74c3c', fillOpacity: 1 }).bindTooltip('Finish').addTo(fg);
+    map.fitBounds(L.latLngBounds(p), { padding: [30, 30], maxZoom: 16 });
+    document.getElementById('map').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  chipsEl.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { area = b.dataset.a; draw(true); } });
+  listEl.addEventListener('click', e => { if (e.target.closest('.open')) return; const r = e.target.closest('[data-v]'); if (r) pick(r.dataset.v, false); });
+  qEl.addEventListener('input', () => draw(true));
+  document.getElementById('near').onclick = () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(p => { me = [p.coords.latitude, p.coords.longitude]; area = 'all'; draw(true); }, () => alert('Location is off for this page.'), { timeout: 10000, maximumAge: 600000 });
+  };
+  draw(true);
+  if (want && items.some(x => x.vid === want)) pick(want, true);
+})();
+</script>
+</body>
+</html>
