@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="br-build" content="challenge_261202_01">
+<title>Race me on BoatRun</title>
+<meta name="description" content="A rowing result shared from BoatRun. Open it in the BoatRun app to race it in a Head to Head video.">
+<style>
+  :root { --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; --num: "Roboto Condensed", var(--ui); }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #0B1020; color: #fff; font-family: var(--ui); display: flex; justify-content: center; padding: calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  main { width: 100%; max-width: 460px; }
+  .brand { font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #7FB8FF; margin-bottom: 18px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+  .sub { font-size: 15px; color: #C9D2E8; margin-bottom: 18px; }
+  .card { background: #161D33; border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .v { font-family: var(--num); font-weight: 700; font-size: 26px; }
+  .l { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #C9D2E8; margin-top: 2px; }
+  svg { display: block; width: 100%; height: auto; margin-top: 14px; }
+  .btn { display: block; width: 100%; text-align: center; text-decoration: none; min-height: 54px; line-height: 54px; border-radius: 14px; font-size: 17px; font-weight: 800; margin-bottom: 10px; }
+  .go { background: #af52de; color: #fff; }
+  .get { border: 2px solid #1E88E5; color: #fff; }
+  .note { font-size: 13px; line-height: 1.5; color: #C9D2E8; }
+  .err { color: #ff8a80; font-size: 15px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main id="m">
+  <div class="brand">BOATRUN</div>
+  <div class="note">Loading the result…</div>
+</main>
+<script>
+(async function () {
+  const DB = 'https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app';
+  const m = document.getElementById('m');
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const id = (new URLSearchParams(location.search).get('r') || '').replace(/[^A-Za-z0-9]/g, '');
+  const fail = t => { m.innerHTML = '<div class="brand">BOATRUN</div><h1>Race me on BoatRun</h1><div class="err">' + esc(t) + '</div><a class="btn get" style="margin-top:18px" href="https://boatrun.au">About BoatRun</a>'; };
+  if (!id) return fail('This link is missing its result code.');
+  let p;
+  try {
+    const r = await fetch(DB + '/shared/' + id + '.json');
+    if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
+    const rec = await r.json();
+    if (!rec || typeof rec.s !== 'string') throw new Error('This result is no longer shared.');
+    if (rec.z) {
+      const bin = atob(rec.s), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      p = JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    } else p = JSON.parse(rec.s);
+    if (!p || p.kind !== 'race') throw new Error('This link is not a result to race.');
+  } catch (e) { return fail(e.message || String(e)); }
+
+  const t = p.time / 1000, mm = Math.floor(t / 60), ss = (t % 60).toFixed(1);
+  const time = mm + ':' + (ss < 10 ? '0' : '') + ss;
+  const pace = p.dist > 0 ? t / p.dist * 500 : 0, pm = Math.floor(pace / 60), ps = (pace % 60).toFixed(1);
+  const paceTxt = pace > 0 ? pm + ':' + (ps < 10 ? '0' : '') + ps : '--';
+  const when = new Date(p.t0 + p.a).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+  /* the course: the shared piece drawn from its GPS */
+  let svg = '';
+  const g = (p.g || []).filter(q => q[0] >= p.a && q[0] <= p.b);
+  if (g.length > 2) {
+    let a0 = 90, a1 = -90, o0 = 180, o1 = -180; g.forEach(q => { a0 = Math.min(a0, q[1]); a1 = Math.max(a1, q[1]); o0 = Math.min(o0, q[2]); o1 = Math.max(o1, q[2]); });
+    const kx = Math.cos((a0 + a1) / 2 * Math.PI / 180), W = 400, H = 220, pad = 18;
+    const s = Math.min((W - 2 * pad) / Math.max(1e-9, (o1 - o0) * kx), (H - 2 * pad) / Math.max(1e-9, a1 - a0));
+    const X = q => (W / 2 + ((q[2] - (o0 + o1) / 2) * kx) * s).toFixed(1), Y = q => (H / 2 - (q[1] - (a0 + a1) / 2) * s).toFixed(1);
+    const d = g.map((q, i) => (i ? 'L' : 'M') + X(q) + ' ' + Y(q)).join('');
+    const A = g[0], B = g[g.length - 1];
+    svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Map of the course"><rect width="' + W + '" height="' + H + '" rx="12" fill="#0B1020"/><path d="' + d + '" fill="none" stroke="#af52de" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + X(A) + '" cy="' + Y(A) + '" r="6" fill="#2ee06a" stroke="#000" stroke-width="2"/><circle cx="' + X(B) + '" cy="' + Y(B) + '" r="6" fill="#f54040" stroke="#000" stroke-width="2"/></svg>';
+  }
+
+  const app = 'boatrunmetrics://race?r=' + encodeURIComponent(id);
+  m.innerHTML = '<div class="brand">BOATRUN</div>'
+    + '<h1>' + esc(p.name || 'A rower') + ' wants to race you</h1>'
+    + '<div class="sub">' + esc(p.label || 'Result') + (p.club ? ' · ' + esc(p.club) : '') + ' · ' + esc(when) + '</div>'
+    + '<div class="card"><div class="stats"><div><div class="v">' + time + '</div><div class="l">TIME</div></div><div><div class="v">' + Math.round(p.dist || 0) + '</div><div class="l">METRES</div></div><div><div class="v">' + paceTxt + '</div><div class="l">/500M</div></div></div>' + svg + '</div>'
+    + '<a class="btn go" href="' + app + '">Race it in BoatRun</a>'
+    + '<a class="btn get" href="https://boatrun.au">Get BoatRun</a>'
+    + '<div class="note">In the app, pick your own row on the same stretch and BoatRun makes a Head to Head video of the two of you. If the button does nothing, install BoatRun first, then open this link again.</div>';
+})();
+</script>
+</body>
+</html>
