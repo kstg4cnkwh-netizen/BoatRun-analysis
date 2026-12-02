@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261202_02">
+<meta name="br-build" content="Analyser_261202_04">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3940,6 +3940,9 @@ function pullSectorsFromDrive(force,after){
   _sectorsPulling=true;_sectorsPullT=Date.now();
   AnalyserDrive.pullPrefs().then(cur=>{
     if(!cur)return;
+    /* 2 Dec: club codes followed in Metrics bring their club sectors here too */
+    {const codes=(Array.isArray(cur.navClubCodes)?cur.navClubCodes:(cur.navClubCode?[cur.navClubCode]:[])).map(c=>String(c||'').toUpperCase()).filter(Boolean);
+     const was=JSON.stringify(CLUBSEC_FOLLOW);CLUBSEC_FOLLOW=codes;if(JSON.stringify(codes)!==was)clubSecRefresh(true).catch(()=>{});}
     const tb=JSON.stringify(SEC_TARGETS);
     if(secTargetsMerge(cur.secTargets))pushSecTargets();
     const tChanged=JSON.stringify(SEC_TARGETS)!==tb;
@@ -4199,6 +4202,7 @@ function renderSectors(){
   _hdBtns.forEach(b=>{if(b)b.style.display=isPro()?'':'none';});
   if(!isPro()){box.style.display='flex';const _l=document.getElementById('sectorlbl');if(_l)_l.textContent='';body.innerHTML='<div style="font-size:11px;color:var(--muted);padding:6px 0;">Sectors are a Pro feature — time yourself over the same stretch of water every session, with PBs and side-by-side playback.</div><button class="dzbtn dzbtn-pri" onclick="showPlanModal(\'Sectors are a Pro feature.\')">Upgrade to Pro</button>';return;}
   try{mapLayerBtnsUpdate();}catch(e){}
+  if(!erg&&GPSTRACE.length>1)venuesAroundTrace(GPSTRACE);   // 2 Dec: this water's venues
   if(erg||GPSTRACE.length<2){box.style.display='flex';body.innerHTML='<div style="font-size:10px;color:var(--muted);padding:4px 0;">'+(erg?'Not available for erg sessions':'No GPS track')+'</div>';return;}
   box.style.display='flex';
   const rows=[];
@@ -4406,6 +4410,7 @@ window.sectorSaveCreate=function(){
   const i0=c.i0,i1=c.i1,editId=c.editId;
   const s=buildSectorFromTrace(GPSTRACE,i0,i1,name);
   if(!s){toast('Sector must be at least '+SECTOR_MIN_M+' m');return;}
+  if(!editId&&clubSecOfferExisting(s)){cancelSectorCreate();return;}   // 2 Dec: same stretch as one you have or a club's
   cancelSectorCreate();
   if(editId){const ix=SECTORS_DB.findIndex(x=>x.id===editId);if(ix<0)return;s.id=editId;s.created=SECTORS_DB[ix].created||s.created;SECTORS_DB[ix]=s;}
   else SECTORS_DB.push(s);
@@ -4736,6 +4741,7 @@ window.drawSector=function(editId){
     const tr=_secDrawTrace(pts);
     const s=buildSectorFromTrace(tr,0,tr.length-1,name);
     if(!s){toast('Sector must be at least '+SECTOR_MIN_M+' m');return;}
+    if(!edit&&clubSecOfferExisting(s)){close();return;}   // 2 Dec: same stretch as one you have or a club's
     if(edit){
       const ix=SECTORS_DB.findIndex(x=>x.id===edit.id);if(ix<0)return;
       s.id=edit.id;s.created=edit.created||s.created;SECTORS_DB[ix]=s;
@@ -4758,7 +4764,7 @@ function secTileHtml(x){
   const tg=secTargetOf(x), isPlan=tg&&tg.mode==='plan';
   const col=(lbl,val,c)=>'<div style="flex:1;min-width:0;"><div style="font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--muted);">'+lbl+'</div><div style="font-size:15px;font-weight:800;color:'+c+';white-space:nowrap;">'+val+'</div></div>';
   return '<div data-sec-open="'+_secEsc(x.id)+'" style="background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;display:flex;align-items:center;gap:10px;cursor:pointer;">'
-    +'<div style="flex:1;min-width:0;"><div style="font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">'+_secEsc(x.name)+'</div>'
+    +'<div style="flex:1;min-width:0;"><div style="font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">'+_secEsc(x.name)+(x.club?' <span style="font-size:10px;font-weight:800;letter-spacing:.05em;color:#fff;background:#1a5276;border-radius:4px;padding:1px 6px;vertical-align:2px;">CLUB \u00b7 '+_secEsc(x.clubName||x.club)+'</span>':'')+(x.venue?' <span style="font-size:10px;font-weight:800;letter-spacing:.05em;color:#fff;background:#8e44ad;border-radius:4px;padding:1px 6px;vertical-align:2px;">VENUE'+(x.venueArea?' \u00b7 '+_secEsc(x.venueArea):'')+'</span>':'')+'</div>'
     +'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;"><span style="font-size:11px;color:var(--muted);">'+n+' result'+(n===1?'':'s')+'</span>'
     +'<span style="display:inline-block;white-space:nowrap;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+(isPlan?'#bfe3f7':tg?'#b9e8c6':'#dcdce0')+';color:#000;">'+(tg?(isPlan?'Target '+fmtRecordTime(tg.ms):'Target PB')+' \u00b7 '+fmtPaceU(sectorPace(tg.ms,x.distance)):'No target')+'</span></div>'
     +'<div style="display:flex;gap:8px;">'
@@ -4784,6 +4790,233 @@ function secRefreshViews(){
   try{if(document.getElementById('_seclist_modal')&&typeof window._secListRender==='function')window._secListRender();}catch(e){}
   try{const d=document.getElementById('_secdet_modal');if(d&&d._render)d._render();}catch(e){}
 }
+/* ═════════════════════════════════════════════════════════════════
+   VENUES (2 Dec) - shared race courses for everyone, stored by location so
+   no phone ever loads the whole world:
+     /venues/{tile}/{vid}  = {vid,name,area,origin,bearing,distance,corridor,ref,finish,upd,deleted}
+     /venueNames/{vid}     = {n,a,t,d}  (name, area, tile, metres - for lists and search)
+   tile = 4-character geohash of the start (about 40 x 20 km). Only BoatRun admins
+   (/admins/{uid} = true, set in the Firebase console) can write. Anyone reads.
+   The tiles around a session's start (that tile and its 8 neighbours) are fetched
+   and their venues become sectors with the fixed id venue_{vid}. A club sector or
+   your own sector that is the same stretch is offered the venue instead.
+   ═════════════════════════════════════════════════════════════════ */
+const VENUE_TILE_LS='br_venue_tiles';
+let _venueTiles=(()=>{try{return JSON.parse(localStorage.getItem(VENUE_TILE_LS)||'{}')||{};}catch(e){return {};}})();
+let _venueKey='',_venueBusy=false,_venueAdmin=null;
+function geohash(lat,lon,p){const B='0123456789bcdefghjkmnpqrstuvwxyz';let la=[-90,90],lo=[-180,180],h='',bit=0,ch=0,ev=true;while(h.length<p){if(ev){const m=(lo[0]+lo[1])/2;if(lon>=m){ch=ch*2+1;lo[0]=m;}else{ch*=2;lo[1]=m;}}else{const m=(la[0]+la[1])/2;if(lat>=m){ch=ch*2+1;la[0]=m;}else{ch*=2;la[1]=m;}}ev=!ev;if(++bit===5){h+=B[ch];bit=0;ch=0;}}return h;}
+function venueTile(lat,lon){return geohash(lat,lon,4);}
+function venueTiles(lat,lon){const dLa=180/1024,dLo=360/1024,s=new Set();for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)s.add(geohash(Math.max(-89.9,Math.min(89.9,lat+i*dLa)),((lon+j*dLo+540)%360)-180,4));return [...s];}
+function venueOk(x){return !!(x&&x.vid&&!x.deleted&&x.origin&&isFinite(+x.origin.lat)&&Array.isArray(x.ref)&&x.ref.length>1&&+x.distance>0);}
+async function venuesFetchTiles(tiles,force){
+  const stale=tiles.filter(t=>force||!_venueTiles[t]||Date.now()-_venueTiles[t].t>3*864e5);
+  if(!stale.length)return false;
+  await Promise.all(stale.map(async t=>{try{const r=await fetch(NAV_FB+'venues/'+t+'.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const d=(await r.json())||{};_venueTiles[t]={t:Date.now(),v:Object.values(d).filter(x=>x&&x.vid)};}catch(e){}}));
+  const ks=Object.keys(_venueTiles).sort((a,b)=>_venueTiles[b].t-_venueTiles[a].t);ks.slice(60).forEach(k=>delete _venueTiles[k]);
+  try{localStorage.setItem(VENUE_TILE_LS,JSON.stringify(_venueTiles));}catch(e){}
+  return true;
+}
+/* venues in the fetched tiles -> SECTORS_DB (venue_{vid}); removed ones are dropped */
+function venuesSync(){
+  let ch=false;
+  Object.values(_venueTiles).forEach(T=>(T.v||[]).forEach(x=>{
+    const id='venue_'+x.vid,ix=SECTORS_DB.findIndex(s=>s.id===id);
+    if(x.deleted||!venueOk(x)){if(x.deleted&&ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true};ch=true;}return;}
+    const rev=+x.upd||1,def={name:String(x.name||'Course').slice(0,60),origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,venue:true,venueArea:String(x.area||''),rev};
+    if(ix<0){SECTORS_DB.push({id,created:new Date().toISOString(),best:null,results:[],...def});ch=true;return;}
+    const s=SECTORS_DB[ix];if(s.deleted)return;
+    if((s.rev||0)!==rev){const geo=JSON.stringify(s.ref)!==JSON.stringify(x.ref);SECTORS_DB[ix]={...s,...def,best:geo?null:s.best,results:geo?[]:(s.results||[])};ch=true;}
+  }));
+  if(ch){saveSectors();try{if(SESSIONS.length)renderSectors();}catch(e){}}
+  return ch;
+}
+/* called with a session's start: fetch that water's venues (once per area) */
+async function venuesAround(lat,lon,force){
+  if(!isFinite(+lat)||!isFinite(+lon)||_venueBusy)return;
+  const tiles=venueTiles(+lat,+lon),key=tiles.join(',');
+  if(!force&&key===_venueKey)return;
+  _venueBusy=true;_venueKey=key;
+  try{await venuesFetchTiles(tiles,force);venuesSync();}finally{_venueBusy=false;}
+}
+function venuesAroundTrace(tr){try{const p=(tr||[]).find(q=>q&&q.lat!=null&&q.lon!=null);if(p)venuesAround(p.lat,p.lon).catch(()=>{});}catch(e){}}
+/* ── admin: publish venues ── */
+async function venueIsAdmin(){
+  if(_venueAdmin!==null)return _venueAdmin;
+  const a=await navFbAuth();if(!a)return false;
+  const r=await navFb('admins/'+a.uid,'GET');_venueAdmin=!!(r.ok&&r.data===true);return _venueAdmin;
+}
+function venueRec(s,vid,area){return {vid,name:String(s.name||'Course').slice(0,60),area:String(area||s.venueArea||'').slice(0,60),origin:s.origin,bearing:s.bearing,distance:s.distance,corridor:s.corridor||SECTOR_CORRIDOR_M,ref:s.ref,finish:s.finish||null,upd:{'.sv':'timestamp'}};}
+async function venuePut(s,vid,area){
+  const st=sectorLatLon(s.ref[0][0],s.ref[0][1],s.origin),t=venueTile(st[0],st[1]),rec=venueRec(s,vid,area);
+  const r1=await navFb('venues/'+t+'/'+vid,'PUT',rec);if(!r1.ok)return r1;
+  await navFb('venueNames/'+vid,'PUT',{n:rec.name,a:rec.area,t,d:Math.round(+s.distance||0)});
+  delete _venueTiles[t];return r1;
+}
+/* every course in courses.json -> /venues (keeps each course's id) */
+window.venuesPublishCourses=async function(){
+  if(!(await venueIsAdmin())){toast('Only BoatRun admins can publish venues');return;}
+  const items=(_crsA&&_crsA.items)||[];if(!items.length){toast('Load the courses first');return;}
+  if(!confirm('Publish all '+items.length+' courses from courses.json as venues?\n\nEveryone rowing nearby gets them as sectors.'))return;
+  let ok=0,bad=0;
+  for(const it of items){const x=it.sec;const vid=String(x.id).replace(/[^A-Za-z0-9_-]/g,'_');const r=await venuePut(x,vid,it.area);if(r.ok)ok++;else bad++;}
+  toast('Published '+ok+' venue'+(ok===1?'':'s')+(bad?' · '+bad+' failed':''),5000);
+};
+window.venueMakeFromSector=async function(id){
+  const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s||s.venue)return;
+  if(!(await venueIsAdmin())){toast('Only BoatRun admins can publish venues');return;}
+  const area=prompt('Area for "'+s.name+'" (e.g. Sydney, NSW):',s.clubName||'');if(area===null)return;
+  const vid='v'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  const r=await venuePut(s,vid,area);if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return;}
+  const st=sectorLatLon(s.ref[0][0],s.ref[0][1],s.origin);await venuesAround(st[0],st[1],true);
+  const n=s.club?0:clubSecMoveResults(id,'venue_'+vid);
+  document.getElementById('_secdet_modal')?.remove();try{if(window._secListRender)window._secListRender();}catch(e){}
+  toast('"'+s.name+'" is now a venue'+(n?' · '+n+' result'+(n===1?'':'s')+' moved':''),4000);
+};
+window.venueRemove=async function(id){
+  const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s||!s.venue)return;
+  if(!(await venueIsAdmin())){toast('Only BoatRun admins can remove venues');return;}
+  if(!confirm('Remove the venue "'+s.name+'" for everyone?'))return;
+  const vid=id.slice(6),st=sectorLatLon(s.ref[0][0],s.ref[0][1],s.origin),t=venueTile(st[0],st[1]);
+  const r=await navFb('venues/'+t+'/'+vid,'PUT',{vid,deleted:true,upd:{'.sv':'timestamp'}});if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return;}
+  await navFb('venueNames/'+vid,'DELETE');
+  await venuesAround(st[0],st[1],true);
+  document.getElementById('_secdet_modal')?.remove();try{if(window._secListRender)window._secListRender();}catch(e){}
+  toast('Venue removed',3000);
+};
+/* ═════════════════════════════════════════════════════════════════
+   CLUB SECTORS (2 Dec) - a club's official sectors, kept with its lines:
+   /navSets/{CODE}/sectors/{sid} = {sid,name,origin,finish,bearing,distance,corridor,ref,upd,deleted}
+   The club's editors add and remove them (the same edit password as its lines;
+   the existing /navSets rules already cover them). Everyone following the club
+   - clubs you run here, and the club codes you follow in Metrics (navClubCodes in
+   BoatRunPrefs.json) - gets them as sectors with the fixed id club_{CODE}_{sid},
+   so two rowers' PBs, squad comparisons and Head to Heads on that water are on
+   the same sector. Results stay your own. A sector you make that matches one
+   already there is offered the existing one instead; one you already have can
+   be moved onto the club's with USE CLUB SECTOR (its results go with it).
+   ═════════════════════════════════════════════════════════════════ */
+let CLUBSEC_FOLLOW=null;            // club codes followed in Metrics (null until Drive prefs are read)
+const _clubSecData={};              // code -> {name, sectors:[...], t}
+let _clubSecT=0,_clubSecBusy=false;
+function clubSecId(code,sid){return 'club_'+code+'_'+sid;}
+function clubSecCodes(){const s=new Set(navClubsLive().map(c=>c.code));(CLUBSEC_FOLLOW||[]).forEach(c=>{if(c)s.add(String(c).toUpperCase());});return [...s];}
+function clubSecEditable(){return navClubsLive().filter(c=>!c.stale&&!c.gone);}
+async function clubSecFetch(code){
+  try{
+    const r=await fetch(NAV_FB+'navSets/'+code+'.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return false;
+    const d=await r.json();
+    if(d===null){_clubSecData[code]={name:code,sectors:[],gone:true,t:Date.now()};return true;}
+    const raw=d.sectors&&typeof d.sectors==='object'?Object.values(d.sectors):[];
+    _clubSecData[code]={name:String(d.name||code).slice(0,60),all:raw.filter(x=>x&&x.sid),sectors:raw.filter(x=>x&&x.sid&&!x.deleted&&x.origin&&Array.isArray(x.ref)&&x.ref.length>1),t:Date.now()};
+    return true;
+  }catch(e){return false;}
+}
+/* Bring SECTORS_DB in line with the clubs: add new club sectors, update changed ones
+   (a changed course clears that sector's results, as editing your own does), and drop
+   the ones the club removed. Sectors you deleted yourself stay deleted. */
+function clubSecSync(){
+  if(CLUBSEC_FOLLOW===null&&AnalyserDrive.isSignedIn())return false;   // wait for the Metrics club codes
+  let ch=false;
+  clubSecCodes().forEach(code=>{
+    const D=_clubSecData[code];if(!D)return;
+    (D.all||[]).forEach(x=>{
+      const id=clubSecId(code,x.sid),ix=SECTORS_DB.findIndex(s=>s.id===id);
+      if(x.deleted){if(ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true};ch=true;}return;}
+      if(!x.origin||!Array.isArray(x.ref)||x.ref.length<2)return;
+      const rev=+x.upd||1;
+      const def={name:String(x.name||'Sector').slice(0,60),origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,club:code,clubName:D.name,rev};
+      if(ix<0){SECTORS_DB.push({id,created:new Date().toISOString(),best:null,results:[],...def});ch=true;return;}
+      const s=SECTORS_DB[ix];if(s.deleted)return;
+      if((s.rev||0)!==rev){const geo=JSON.stringify(s.ref)!==JSON.stringify(x.ref);SECTORS_DB[ix]={...s,...def,best:geo?null:s.best,results:geo?[]:(s.results||[])};ch=true;}
+      else if(s.clubName!==D.name||s.club!==code){s.clubName=D.name;s.club=code;ch=true;}
+    });
+  });
+  if(ch){saveSectors();try{if(SESSIONS.length)renderSectors();}catch(e){}}
+  return ch;
+}
+async function clubSecRefresh(force){
+  if(_clubSecBusy)return;if(!force&&Date.now()-_clubSecT<60000)return;
+  const codes=clubSecCodes();if(!codes.length)return;
+  _clubSecBusy=true;_clubSecT=Date.now();
+  try{await Promise.all(codes.map(clubSecFetch));clubSecSync();}finally{_clubSecBusy=false;}
+}
+/* the same stretch of water: both ends within 40 m and the length within 5% */
+function clubSecEnds(s){if(!s||!s.origin||!Array.isArray(s.ref)||s.ref.length<2)return null;const a=s.ref[0],b=s.ref[s.ref.length-1];return [sectorLatLon(a[0],a[1],s.origin),sectorLatLon(b[0],b[1],s.origin)];}
+function clubSecSame(a,b){
+  const A=clubSecEnds(a),B=clubSecEnds(b);if(!A||!B)return false;
+  const h=(p,q)=>{const xy=sectorXY(q[0],q[1],{lat:p[0],lon:p[1]});return Math.hypot(xy[0],xy[1]);};
+  return h(A[0],B[0])<40&&h(A[1],B[1])<40&&Math.abs((+a.distance||0)-(+b.distance||0))<=Math.max(20,(+a.distance||0)*0.05);
+}
+/* an existing sector (club ones first) that is the same stretch as s */
+function clubSecMatch(s,exceptId){
+  const live=SECTORS_DB.filter(x=>x&&!x.deleted&&x.id!==exceptId&&x.id!==s.id);
+  return live.filter(x=>x.venue).find(x=>clubSecSame(x,s))||live.filter(x=>x.club).find(x=>clubSecSame(x,s))||live.find(x=>clubSecSame(x,s))||null;
+}
+/* asked when a new sector is saved; true = the new one is not kept */
+function clubSecOfferExisting(s){
+  const m=clubSecMatch(s);if(!m)return false;
+  const what=m.venue?'the BoatRun venue'+(m.venueArea?' ('+m.venueArea+')':''):m.club?'the '+(m.clubName||m.club)+' club sector':'a sector you already have';
+  if(!confirm('This is the same stretch as "'+m.name+'" ('+m.distance+' m), '+what+'.\n\nOK - use "'+m.name+'"\nCancel - keep yours as well')){return false;}
+  setTimeout(()=>{try{window.openSectorDetail(m.id);}catch(e){}},50);
+  toast('Using "'+m.name+'"',3500);
+  return true;
+}
+/* move one sector's results and PB onto another, then remove the first */
+function clubSecMoveResults(fromId,toId){
+  const a=SECTORS_DB.find(x=>x.id===fromId&&!x.deleted),b=SECTORS_DB.find(x=>x.id===toId&&!x.deleted);if(!a||!b)return 0;
+  const res={};(b.results||[]).concat(a.results||[]).forEach(r=>{if(r&&r.key&&!res[r.key])res[r.key]=r;});
+  b.results=Object.values(res);b.best=sectorPickBest(b.best,a.best);sectorDedupe(b);
+  try{if(SEC_TARGETS[fromId]&&!SEC_TARGETS[toId]){SEC_TARGETS[toId]=SEC_TARGETS[fromId];localStorage.setItem('br_sec_targets',JSON.stringify(SEC_TARGETS));pushSecTargets();}}catch(e){}
+  const ix=SECTORS_DB.findIndex(x=>x.id===fromId);SECTORS_DB[ix]={id:fromId,name:a.name,deleted:true};
+  saveSectors();return (a.results||[]).length;
+}
+window.clubSecUse=function(id){
+  const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s)return;
+  const m=SECTORS_DB.find(x=>x&&!x.deleted&&x.venue&&x.id!==id&&clubSecSame(x,s))||SECTORS_DB.find(x=>x&&!x.deleted&&x.club&&x.id!==id&&clubSecSame(x,s));if(!m){toast('No club sector or venue matches this one');return;}
+  if(!confirm('Use the '+(m.venue?'BoatRun venue':(m.clubName||m.club)+' club sector')+' "'+m.name+'" instead of "'+s.name+'"?\n\nYour '+((s.results||[]).length)+' result(s) and PB move across and "'+s.name+'" is removed.'))return;
+  const n=clubSecMoveResults(id,m.id);
+  document.getElementById('_secdet_modal')?.remove();
+  try{if(window._secListRender)window._secListRender();}catch(e){}try{if(SESSIONS.length)renderSectors();}catch(e){}
+  toast('Now using "'+m.name+'"'+(n?' · '+n+' result'+(n===1?'':'s')+' moved':''),4000);
+  setTimeout(()=>{try{window.openSectorDetail(m.id,true);}catch(e){}},80);
+};
+/* editors: publish one of your sectors to a club you run */
+window.clubSecAddToClub=async function(id){
+  const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s||s.club)return;
+  const cs=clubSecEditable();if(!cs.length){toast('Create or join a club first (\u{1F465} Club in Navigation)');return;}
+  let c=cs[0];
+  if(cs.length>1){const pick=prompt('Add "'+s.name+'" to which club?\n\n'+cs.map((x,i)=>(i+1)+'. '+x.name).join('\n'),'1');if(pick===null)return;c=cs[(+pick||1)-1];if(!c)return;}
+  await clubSecFetch(c.code);
+  const ven=SECTORS_DB.find(x=>x&&!x.deleted&&x.venue&&clubSecSame(x,s));if(ven){toast('"'+ven.name+'" is already a BoatRun venue - everyone rowing there gets it',5000);return;}
+  const D=_clubSecData[c.code],dup=D&&(D.sectors||[]).find(x=>clubSecSame(x,s));
+  if(dup){toast('"'+c.name+'" already has this stretch as "'+dup.name+'"',4500);clubSecSync();return;}
+  if(!confirm('Add "'+s.name+'" ('+s.distance+' m) to '+c.name+'?\n\nEveryone following the club gets it. Your results move onto the club sector.'))return;
+  const sid='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  const rec={sid,name:s.name,origin:s.origin,finish:s.finish||null,bearing:s.bearing,distance:s.distance,corridor:s.corridor||SECTOR_CORRIDOR_M,ref:s.ref,upd:{'.sv':'timestamp'}};
+  const r=await navFb('navSets/'+c.code,'PATCH',{['sectors/'+sid]:rec,upd:{'.sv':'timestamp'}});
+  if(!r.ok){toast(navFbMsg(r,'Could not add to '+c.name+' - check the club edit password'),5000);return;}
+  await clubSecFetch(c.code);clubSecSync();
+  const n=clubSecMoveResults(id,clubSecId(c.code,sid));
+  document.getElementById('_secdet_modal')?.remove();try{if(window._secListRender)window._secListRender();}catch(e){}
+  toast('Added to '+c.name+(n?' · '+n+' result'+(n===1?'':'s')+' moved':''),4000);
+};
+/* editors: take a sector out of the club (followers lose it; you keep a copy with your results) */
+window.clubSecRemoveFromClub=async function(id){
+  const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s||!s.club)return;
+  const c=navClubByCode(s.club);if(!c){toast('Only the club’s editors can remove it');return;}
+  if(!confirm('Remove "'+s.name+'" from '+(s.clubName||c.name)+'?\n\nIt goes from everyone following the club. You keep your own copy with your results.'))return;
+  const sid=s.id.slice(('club_'+s.club+'_').length);
+  const r=await navFb('navSets/'+s.club,'PATCH',{['sectors/'+sid]:{sid,deleted:true,upd:{'.sv':'timestamp'}},upd:{'.sv':'timestamp'}});
+  if(!r.ok){toast(navFbMsg(r,'Could not remove it - check the club edit password'),5000);return;}
+  const copy={...s,id:'sec_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),rev:Date.now()};delete copy.club;delete copy.clubName;
+  SECTORS_DB.push(copy);
+  const ix=SECTORS_DB.findIndex(x=>x.id===id);SECTORS_DB[ix]={id,name:s.name,deleted:true};
+  saveSectors();
+  document.getElementById('_secdet_modal')?.remove();try{if(window._secListRender)window._secListRender();}catch(e){}try{if(SESSIONS.length)renderSectors();}catch(e){}
+  toast('Removed from the club · kept as your own sector',4000);
+};
+setTimeout(()=>{clubSecRefresh(true).catch(()=>{});venueIsAdmin().catch(()=>{});},4000);
+setInterval(()=>{clubSecRefresh(false).catch(()=>{});},5*60000);
 window.showSectorList=function(){
   if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
   document.getElementById('_seclist_modal')?.remove();
@@ -4846,8 +5079,22 @@ window.openSectorDetail=function(id,fromList){
     h+='<div style="display:flex;gap:8px;margin-bottom:10px;">'
       +'<button data-det="compare" style="'+btn+'">COMPARE</button>'
       +'<button data-det="share" style="'+btn+'">SHARE</button>'
-      +'<button data-det="edit" style="'+btn+'">EDIT</button>'
+      +(s.club||s.venue?'':'<button data-det="edit" style="'+btn+'">EDIT</button>')
       +'<button data-det="delete" style="'+btn+'color:#f54040;">DELETE</button></div>';
+    /* 2 Dec: club sectors */
+    {const clubM=!s.club&&!s.venue&&(SECTORS_DB.find(x=>x&&!x.deleted&&x.venue&&x.id!==s.id&&clubSecSame(x,s))||SECTORS_DB.find(x=>x&&!x.deleted&&x.club&&x.id!==s.id&&clubSecSame(x,s))), eds=s.venue?[]:clubSecEditable(), canRm=s.club&&navClubByCode(s.club), adm=_venueAdmin===true;
+     if(s.club||s.venue||clubM||eds.length||adm){
+      h+='<div style="'+card+'padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div style="flex:1;min-width:180px;font-size:13px;color:var(--text);line-height:1.4;">'
+        +(s.venue?'<b>BoatRun venue</b>'+(s.venueArea?' \u00b7 '+_secEsc(s.venueArea):'')+'<br><span style="color:var(--muted);">A shared course everyone rowing here gets. Your results are your own.</span>'
+          :s.club?'<b>Club sector</b> \u00b7 '+_secEsc(s.clubName||s.club)+'<br><span style="color:var(--muted);">Kept up to date by the club. Your results are your own.</span>'
+          :clubM?'Same stretch as the '+(clubM.venue?'BoatRun venue':'<b>'+_secEsc(clubM.clubName||clubM.club)+'</b> club sector')+' "'+_secEsc(clubM.name)+'".'
+          :'<span style="color:var(--muted);">Share this sector with a club you run, so everyone following it uses the same one.</span>')+'</div>'
+        +(clubM?'<button data-det="useclub" style="'+btn+'flex:0 0 auto;padding:8px 12px;">'+(clubM.venue?'USE VENUE':'USE CLUB SECTOR')+'</button>':'')
+        +(adm&&!s.venue?'<button data-det="mkvenue" style="'+btn+'flex:0 0 auto;padding:8px 12px;">MAKE VENUE</button>':'')
+        +(adm&&s.venue?'<button data-det="rmvenue" style="'+btn+'flex:0 0 auto;padding:8px 12px;color:#f54040;">REMOVE VENUE</button>':'')
+        +(!s.club&&!clubM&&eds.length?'<button data-det="addclub" style="'+btn+'flex:0 0 auto;padding:8px 12px;">ADD TO CLUB</button>':'')
+        +(canRm?'<button data-det="rmclub" style="'+btn+'flex:0 0 auto;padding:8px 12px;color:#f54040;">REMOVE FROM CLUB</button>':'')+'</div>';
+     }}
     {const tc=SEC_TARGETS[id]||{}, plan=tc.mode==='plan';
       const seg=(on)=>'flex:1;padding:7px 6px;border-radius:7px;border:none;font-size:11px;font-weight:600;cursor:pointer;'+(on?'background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15);':'background:transparent;color:var(--text);');
       h+='<div style="'+card+'padding:12px 14px;margin-bottom:10px;">'
@@ -4890,6 +5137,11 @@ window.openSectorDetail=function(id,fromList){
         else if(a==='compare')window.openSectorCompare(id);
         else if(a==='share')window.shareSectors([id]);
         else if(a==='edit')window.editSector(id);
+        else if(a==='useclub')window.clubSecUse(id);
+        else if(a==='addclub')window.clubSecAddToClub(id);
+        else if(a==='rmclub')window.clubSecRemoveFromClub(id);
+        else if(a==='mkvenue')window.venueMakeFromSector(id);
+        else if(a==='rmvenue')window.venueRemove(id);
         else if(a==='target')window.editSectorTarget(id,secRefreshViews);
         else if(a==='delete'){window.deleteSector(id);if(!SECTORS_DB.some(x=>x.id===id&&!x.deleted)){close();secRefreshViews();}}
       };
@@ -5221,6 +5473,7 @@ async function navClubPullAll(force){
   const cs=navClubsLive();if(!cs.length)return;
   await Promise.all(cs.map(navClubPull));
   navClubsSave();navRefreshViews();
+  clubSecRefresh(true).catch(()=>{});
 }
 /* Write one line (or a deletion) to a club. Each line is its own node, so
    several editors can work at once without overwriting each other. */
@@ -5440,7 +5693,7 @@ async function crsALoad(){
   }catch(e){_crsAErr='Could not reach boatrun.au';}
   _crsABusy=false;crsADraw();try{crsMiniDraw();}catch(e){}
 }
-function crsASaved(x){return SECTORS_DB.some(l=>l&&!l.deleted&&(l.id===x.id||(String(l.name)===String(x.name)&&Math.abs((+l.distance||0)-(+x.distance||0))<5)));}
+function crsASaved(x){return SECTORS_DB.some(l=>l&&!l.deleted&&(l.id===x.id||l.id==='venue_'+String(x.id).replace(/[^A-Za-z0-9_-]/g,'_')||(String(l.name)===String(x.name)&&Math.abs((+l.distance||0)-(+x.distance||0))<5)));}
 function crsALineKey(r){const p=navCleanPts(r)[0]||[0,0];return navMode(r)+'|'+String(r.name||'Line').slice(0,60)+'|'+(+p[0]).toFixed(5)+','+(+p[1]).toFixed(5);}
 function crsAHasLine(r){const k=crsALineKey(r);return NAV_LINES.some(l=>!l.deleted&&crsALineKey(l)===k);}
 function crsAAddLines(pick,quiet){
@@ -5470,7 +5723,7 @@ window.openCourses=function(){
   const ov=document.createElement('div');ov.id='_crs_modal';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:9000;padding:12px;';
   ov.innerHTML='<div style="background:var(--s1);color:var(--text);border:1px solid var(--border);border-radius:12px;width:100%;max-width:880px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;">'
-    +'<div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);"><b style="font-size:1rem;flex:1;">Courses from boatrun.au</b><button class="hbtn" id="_crs_ref">↻ Refresh</button><button class="hbtn" id="_crs_x">Close</button></div>'
+    +'<div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);"><b style="font-size:1rem;flex:1;">Courses from boatrun.au</b><button class="hbtn" id="_crs_pub" style="display:none;">Publish as venues</button><button class="hbtn" id="_crs_ref">↻ Refresh</button><button class="hbtn" id="_crs_x">Close</button></div>'
     +'<div id="_crs_map" style="height:300px;flex-shrink:0;background:#030d1e;"></div>'
     +'<div id="_crs_body" style="padding:12px 14px;overflow-y:auto;flex:1;"></div></div>';
   document.body.appendChild(ov);
@@ -5478,6 +5731,7 @@ window.openCourses=function(){
   ov.querySelector('#_crs_x').onclick=close;
   ov.onclick=e=>{if(e.target===ov)close();};
   ov.querySelector('#_crs_ref').onclick=()=>crsALoad();
+  venueIsAdmin().then(ad=>{const b=ov.querySelector('#_crs_pub');if(b&&ad){b.style.display='';b.onclick=()=>window.venuesPublishCourses();}}).catch(()=>{});
   try{_crsAMap=L.map('_crs_map',{zoomControl:true,attributionControl:true});_crsAMap.attributionControl.setPrefix('');addSatLayers(_crsAMap);_crsAFg=L.featureGroup().addTo(_crsAMap);_crsAMap.setView([-25,134],4);}catch(e){_crsAMap=null;}
   crsADraw();crsALoad();
 };
