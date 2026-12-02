@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261202_07">
+<meta name="br-build" content="Analyser_261203_02">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4829,7 +4829,8 @@ function venueFlat(d){
     const vn=String(V.name||'Venue').slice(0,40);
     Object.values(V.courses||{}).forEach(C=>{
       if(!C||!C.cid)return;
-      out.push({vid:String(C.cid),name:(vn+' · '+String(C.name||'Course')).slice(0,60),cname:String(C.name||'Course'),area:String(V.area||''),venue:vn,venueId:String(V.vid),origin:C.origin,bearing:C.bearing,distance:C.distance,corridor:C.corridor,finish:C.finish||null,ref:C.ref,upd:+C.upd||1,deleted:!!(V.deleted||C.deleted)});
+      const hz=Object.keys(C.hz||{}).map(k=>{const q=C.hz[k];if(!q)return null;const pts=(Array.isArray(q.pts)?q.pts:[]).filter(p=>Array.isArray(p)&&isFinite(+p[0])&&isFinite(+p[1])).map(p=>[+p[0],+p[1]]);return pts.length?{id:'vhz_'+C.cid+'_'+k,hid:k,name:String(q.name||'Hazard').slice(0,60),mode:'hazard',pts,venueHz:true}:null;}).filter(Boolean);   /* 3 Dec: course hazards */
+      out.push({vid:String(C.cid),name:(vn+' · '+String(C.name||'Course')).slice(0,60),cname:String(C.name||'Course'),area:String(V.area||''),venue:vn,venueId:String(V.vid),origin:C.origin,bearing:C.bearing,distance:C.distance,corridor:C.corridor,finish:C.finish||null,ref:C.ref,upd:+C.upd||1,deleted:!!(V.deleted||C.deleted),hz});
     });
   });
   return out;
@@ -4874,7 +4875,7 @@ async function venueIsAdmin(){
   const r=await navFb('admins/'+a.uid,'GET');_venueAdmin=!!(r.ok&&r.data===true);return _venueAdmin;
 }
 function venueNewId(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
-function venueCourseRec(s,cid,name){return {cid,name:String(name||'Course').slice(0,40),origin:s.origin,bearing:s.bearing,distance:s.distance,corridor:s.corridor||SECTOR_CORRIDOR_M,ref:s.ref,finish:s.finish||null,upd:{'.sv':'timestamp'}};}
+function venueCourseRec(s,cid,name,hz){return {cid,name:String(name||'Course').slice(0,40),hz:hz||null,origin:s.origin,bearing:s.bearing,distance:s.distance,corridor:s.corridor||SECTOR_CORRIDOR_M,ref:s.ref,finish:s.finish||null,upd:{'.sv':'timestamp'}};}
 async function venueGet(t,vid){try{const r=await fetch(NAV_FB+'venues/'+t+'/'+vid+'.json?t='+Date.now(),{cache:'no-store'});return r.ok?await r.json():undefined;}catch(e){return undefined;}}   /* undefined = could not read */
 /* the list entry is rebuilt from the venue as stored */
 async function venueNamesSync(t,vid){
@@ -4917,9 +4918,24 @@ async function venueRename(v,name,area){
 }
 /* change a course: its name, or its line on the map (2 Dec) */
 async function venueEditCourse(v,cid,s,name){
-  const r=await navFb('venues/'+v.t+'/'+v.vid,'PATCH',{['courses/'+cid]:venueCourseRec(s,cid,name),upd:{'.sv':'timestamp'}});
+  const V=await venueGet(v.t,v.vid),hz=V&&V.courses&&V.courses[cid]&&V.courses[cid].hz||null;   /* keep its hazards */
+  const r=await navFb('venues/'+v.t+'/'+v.vid,'PATCH',{['courses/'+cid]:venueCourseRec(s,cid,name,hz),upd:{'.sv':'timestamp'}});
   if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return false;}
   await venueNamesSync(v.t,v.vid);return true;
+}
+/* move one course to another venue - same course id, so everyone keeps their times (3 Dec) */
+async function venueMoveCourse(src,cid,dst){
+  const S=await venueGet(src.t,src.vid);if(!S||!S.vid){toast('Could not read '+src.n);return false;}
+  const flat=!!(S.ref&&!S.courses);
+  let C=flat?{name:S.name,origin:S.origin,bearing:S.bearing,distance:S.distance,corridor:S.corridor||SECTOR_CORRIDOR_M,ref:S.ref,finish:S.finish||null}:(S.courses||{})[cid];
+  if(!C||C.deleted){toast('Course not found');return false;}
+  C={...C,cid,upd:{'.sv':'timestamp'}};
+  const r=await navFb('venues/'+dst.t+'/'+dst.vid,'PATCH',{['courses/'+cid]:C,upd:{'.sv':'timestamp'}});
+  if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return false;}
+  if(flat){await navFb('venues/'+src.t+'/'+src.vid,'DELETE');await navFb('venueNames/'+src.vid,'DELETE');}
+  else{await navFb('venues/'+src.t+'/'+src.vid,'PATCH',{['courses/'+cid]:null,upd:{'.sv':'timestamp'}});await venueNamesSync(src.t,src.vid);}
+  await venueNamesSync(dst.t,dst.vid);
+  return true;
 }
 /* move a venue's pin: the tile may change, so it is written to the new tile and removed from the old */
 async function venueMove(v,lat,lon){
@@ -4930,6 +4946,96 @@ async function venueMove(v,lat,lon){
   if(t!==v.t){await navFb('venues/'+v.t+'/'+v.vid,'DELETE');delete _venueTiles[v.t];}
   await venueNamesSync(t,v.vid);return t;
 }
+/* ── COURSE HAZARDS (3 Dec) - hazards built into a venue course
+   (/venues/{t}/{vid}/courses/{cid}/hz/{hid} = {id,name,pts:[[lat,lon],..],upd}).
+   Anyone with the course gets its hazards (warnings, maps). Not club lines. ── */
+function venueHzLinesA(){
+  const out=[],seen=new Set();
+  Object.values(_venueTiles).forEach(T=>(T.v||[]).forEach(x=>{
+    if(!venueOk(x)||!Array.isArray(x.hz)||!SECTORS_DB.some(s=>s.id==='venue_'+x.vid&&!s.deleted))return;
+    x.hz.forEach(h=>{if(!seen.has(h.id)){seen.add(h.id);out.push(h);}});
+  }));
+  return out;
+}
+window.openCourseHazards=async function(vid,cid){
+  const v=_vnA.items.find(x=>x.vid===vid),c=v&&v.c.find(x=>x.cid===cid);if(!c)return;
+  await venuesFetchTiles([v.t],true);
+  let x=vnCourse(v,cid);if(!x){toast('Could not load this course');return;}
+  document.getElementById('_vhz_modal')?.remove();
+  const ov=document.createElement('div');ov.id='_vhz_modal';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:9200;padding:8px;';
+  ov.innerHTML='<div style="background:var(--s1);color:var(--text);border:1px solid var(--border);border-radius:12px;width:100%;max-width:980px;height:100%;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;">'
+    +'<div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);"><b style="font-size:1rem;flex:1;">Hazards · '+_secEsc(v.n)+' · '+_secEsc(c.n)+'</b><span id="_vhz_msg" style="font-size:12px;color:#fc4c02;font-weight:700;"></span><button class="hbtn" id="_vhz_x">✕</button></div>'
+    +'<div id="_vhz_map" style="flex:1;min-height:280px;background:#030d1e;"></div>'
+    +'<div id="_vhz_body" style="padding:10px 14px;overflow-y:auto;max-height:42%;"></div></div>';
+  document.body.appendChild(ov);
+  let map=null,fg=null,draw=null;   // draw = [[lat,lon],..] while making a hazard
+  const close=()=>{try{map&&map.remove();}catch(e){}ov.remove();try{vadmDraw();}catch(e){}};
+  ov.querySelector('#_vhz_x').onclick=close;
+  const msg=s=>{const e=document.getElementById('_vhz_msg');if(e)e.textContent=s;};
+  try{
+    map=L.map('_vhz_map',{zoomControl:true,attributionControl:true,doubleClickZoom:false});map.attributionControl.setPrefix('');addSatLayers(map);
+    fg=L.featureGroup().addTo(map);
+    map.on('click',e=>{if(!draw)return;draw.push([+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)]);render();});
+  }catch(e){map=null;}
+  const coursePts=crsAPts(x);
+  const hz=()=>(x.hz||[]);
+  /* your own and your clubs' hazards within 3 km of the course, not already on it */
+  const near=()=>{
+    const have=new Set(hz().map(h=>JSON.stringify(h.pts)));
+    return navLive().concat(...navClubsLive().filter(q=>!q.gone).map(navClubLines)).filter(l=>navMode(l)==='hazard').filter(l=>{const p=navCleanPts(l);return p.length&&!have.has(JSON.stringify(p))&&p.some(q=>coursePts.some(r=>Math.hypot(...sectorXY(q[0],q[1],{lat:r[0],lon:r[1]}))<3000));});
+  };
+  const save=async(patch,txt)=>{
+    msg('Saving…');
+    const r=await navFb('venues/'+v.t+'/'+v.vid,'PATCH',{...patch,['courses/'+cid+'/upd']:{'.sv':'timestamp'},upd:{'.sv':'timestamp'}});
+    msg('');if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return false;}
+    await venueAfter(v.t);x=vnCourse(v,cid)||x;toast(txt,3000);return true;
+  };
+  function render(fit){
+    if(map&&fg){try{
+      fg.clearLayers();
+      L.polyline(coursePts,{color:'#ff2fd0',weight:5,opacity:.95}).bindTooltip(c.n).addTo(fg);
+      L.circleMarker(coursePts[0],{radius:6,color:'#fff',weight:2,fillColor:'#27ae60',fillOpacity:1}).bindTooltip('Start').addTo(fg);
+      L.circleMarker(coursePts[coursePts.length-1],{radius:6,color:'#fff',weight:2,fillColor:'#e74c3c',fillOpacity:1}).bindTooltip('Finish').addTo(fg);
+      hz().forEach(h=>{const p=h.pts;if(p.length===1){L.circle(p[0],{radius:NAV_HAZ_BUFFER_M,color:'#ff3b30',weight:1.5,dashArray:'4 4',fillColor:'#ff3b30',fillOpacity:.28}).bindTooltip(h.name).addTo(fg);L.circleMarker(p[0],{radius:6,color:'#fff',weight:2,fillColor:'#ff3b30',fillOpacity:1}).bindTooltip(h.name).addTo(fg);}
+        else{L.polyline(p,{color:'#ff3b30',opacity:.3,weight:12,lineCap:'round'}).addTo(fg);L.polyline(p,{color:'#ff9500',weight:3}).bindTooltip(h.name).addTo(fg);}});
+      near().forEach(l=>{const p=navCleanPts(l);(p.length===1?L.circleMarker(p[0],{radius:5,color:'#ffb020',weight:2,fillOpacity:0}):L.polyline(p,{color:'#ffb020',weight:2,dashArray:'6 6'})).bindTooltip(l.name+' (yours / club - not on the course)').addTo(fg);});
+      if(draw&&draw.length){L.polyline(draw,{color:'#00e5ff',weight:4}).addTo(fg);draw.forEach(p=>L.circleMarker(p,{radius:5,color:'#000',weight:1,fillColor:'#00e5ff',fillOpacity:1}).addTo(fg));}
+      if(fit)map.fitBounds(L.latLngBounds(coursePts),{padding:[30,30],maxZoom:16});
+      map.getContainer().style.cursor=draw?'crosshair':'';
+    }catch(e){}}
+    const B='padding:6px 10px;border-radius:8px;font-size:12px;font-weight:800;letter-spacing:.03em;cursor:pointer;font-family:inherit;flex-shrink:0;';
+    const IN='padding:6px 8px;border-radius:8px;background:var(--s2);color:var(--text);border:1px solid var(--border);font-size:13px;font-family:inherit;min-width:0;';
+    let h='';
+    if(draw)h+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border-radius:8px;background:#e0f7fa;color:#004d57;margin-bottom:8px;"><span style="font-size:12px;font-weight:700;flex:1 1 100%;">Tap the map: one tap = a point hazard (rock, pylon), more taps = a line (shallows, weed bank, bank edge). '+draw.length+' point'+(draw.length===1?'':'s')+'.</span><input id="_vhz_nm" placeholder="Hazard name (e.g. Rock)" style="'+IN+'flex:1;"><button id="_vhz_undo" class="hbtn">↶ Undo</button><button id="_vhz_ok" style="'+B+'background:#ff3b30;border:1px solid #ff3b30;color:#fff;">SAVE HAZARD</button><button id="_vhz_cn" class="hbtn">Cancel</button></div>';
+    else h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button id="_vhz_new" style="'+B+'background:#ff3b30;border:1px solid #ff3b30;color:#fff;padding:9px 14px;">+ NEW HAZARD</button></div>';
+    h+='<div style="font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--muted);margin:6px 0;">ON THIS COURSE ('+hz().length+')</div>';
+    if(!hz().length)h+='<div style="font-size:13px;color:var(--muted);">No hazards yet. Rowers who add this course get these hazards and their warnings.</div>';
+    hz().forEach(q=>{h+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);"><span style="width:6px;height:22px;border-radius:3px;background:#ff3b30;"></span><div style="flex:1;font-size:13px;"><b>'+_secEsc(q.name)+'</b> · '+(q.pts.length===1?'point':q.pts.length+' points')+'</div><button data-vhz-ren="'+_secEsc(q.hid)+'" class="hbtn">Rename</button><button data-vhz-rm="'+_secEsc(q.hid)+'" style="'+B+'background:transparent;border:1px solid #c0392b;color:#c0392b;">REMOVE</button></div>';});
+    const nr=near();
+    if(nr.length){
+      h+='<div style="font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--muted);margin:12px 0 6px;">YOUR / CLUB HAZARDS NEAR THIS COURSE (dashed on the map)</div>';
+      nr.forEach((l,i)=>{h+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);"><div style="flex:1;font-size:13px;">'+_secEsc(l.name)+(l.club?' · club':'')+'</div><button data-vhz-cp="'+i+'" style="'+B+'background:transparent;border:1px solid #ff3b30;color:#ff3b30;">ADD TO COURSE</button></div>';});
+    }
+    const body=document.getElementById('_vhz_body');if(!body)return;
+    body.innerHTML=h;
+    body.querySelector('#_vhz_new')?.addEventListener('click',()=>{draw=[];render();});
+    body.querySelector('#_vhz_cn')?.addEventListener('click',()=>{draw=null;render();});
+    body.querySelector('#_vhz_undo')?.addEventListener('click',()=>{if(draw&&draw.length){draw.pop();render();}});
+    body.querySelector('#_vhz_ok')?.addEventListener('click',async()=>{
+      const nm=(body.querySelector('#_vhz_nm').value||'').trim();
+      if(!draw||!draw.length){toast('Tap the map to place the hazard');return;}
+      if(!nm){toast('Give the hazard a name');return;}
+      const hid=venueNewId('h');
+      if(await save({['courses/'+cid+'/hz/'+hid]:{id:hid,name:nm.slice(0,60),pts:draw,upd:{'.sv':'timestamp'}}},'Hazard added to '+c.n)){draw=null;render();}
+    });
+    body.querySelectorAll('[data-vhz-rm]').forEach(b=>{b.onclick=async()=>{const q=hz().find(z=>z.hid===b.dataset.vhzRm);if(!q||!confirm('Remove the hazard "'+q.name+'" from '+c.n+' for everyone?'))return;if(await save({['courses/'+cid+'/hz/'+q.hid]:null},'Hazard removed'))render();};});
+    body.querySelectorAll('[data-vhz-ren]').forEach(b=>{b.onclick=async()=>{const q=hz().find(z=>z.hid===b.dataset.vhzRen);if(!q)return;const n=prompt('Hazard name:',q.name);if(n===null||!n.trim())return;if(await save({['courses/'+cid+'/hz/'+q.hid+'/name']:n.trim().slice(0,60)},'Renamed'))render();};});
+    body.querySelectorAll('[data-vhz-cp]').forEach(b=>{b.onclick=async()=>{const l=nr[+b.dataset.vhzCp];if(!l)return;const hid=venueNewId('h');if(await save({['courses/'+cid+'/hz/'+hid]:{id:hid,name:String(l.name||'Hazard').slice(0,60),pts:navCleanPts(l),upd:{'.sv':'timestamp'}}},'"'+l.name+'" added to '+c.n))render();};});
+  }
+  render(true);
+  setTimeout(()=>{try{map.invalidateSize();map.fitBounds(L.latLngBounds(coursePts),{padding:[30,30],maxZoom:16});}catch(e){}},120);
+};
 /* sector detail (admins): put one of your sectors into a venue as a course */
 window.venueMakeFromSector=async function(id){
   const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!s||s.venue)return;
@@ -5445,7 +5551,7 @@ function drawRouteHazards(){
 const NAV_HAZ_BUFFER_M=10;
 function navDrawHazardsWithBuffer(map){
   const seen=new Set(), bands=[];
-  navLive().concat(...navClubsLive().filter(c=>!c.gone).map(navClubLines)).forEach(l=>{
+  navLive().concat(...navClubsLive().filter(c=>!c.gone).map(navClubLines)).concat(venueHzLinesA()).forEach(l=>{   /* 3 Dec: + hazards of your venue courses */
     if(navMode(l)!=='hazard'||seen.has(l.id))return;
     seen.add(l.id);
     const pts=navCleanPts(l); if(!pts.length)return;
@@ -5955,7 +6061,16 @@ function crsADraw(){try{vadmDraw();}catch(e){}}
 /* ── MANAGE VENUES (admins) ─────────────────────────────────────────────
    1 venues and their courses  2 import the old courses.json
    3 lanes & hazards from courses.json -> a club   4 your own copies -> courses */
-let _vadmMap=null,_vadmFg=null,_vadmPlace=null,_vadmOpen=null,_vadmPre=null;
+let _vadmMap=null,_vadmFg=null,_vadmPlace=null,_vadmOpen=null,_vadmPre=null,_vadmMv=null;   /* _vadmMv = {vid, cid} moving one course, {vid, all:true} merging a venue */
+function vadmHzN(v,cid){const x=vnCourse(v,cid);return x&&Array.isArray(x.hz)?x.hz.length:0;}
+/* other venues for a move, nearest first */
+function vadmTargets(v){const o=vnStart(v);return _vnA.items.filter(x=>x.vid!==v.vid&&!x.flat).map(x=>{const p=vnStart(x);return {x,d:o&&p?Math.hypot(...sectorXY(p[0],p[1],{lat:o[0],lon:o[1]})):1e12};}).sort((a,b)=>a.d-b.d||a.x.n.localeCompare(b.x.n)).map(q=>q.x);}
+function vadmMvRow(v,cid,IN,B){
+  const tg=vadmTargets(v);
+  return '<div style="display:flex;align-items:center;gap:8px;padding:8px;margin:4px 0;border-radius:8px;background:#e3f2fd;color:#0d3c61;"><span style="font-size:12px;font-weight:700;">'+(cid?'Move to':'Merge all courses into')+'</span>'
+    +(tg.length?'<select id="_vadm_mvto" style="'+IN+'flex:1;">'+tg.map(x=>'<option value="'+_secEsc(x.vid)+'">'+_secEsc(x.n)+' \u00b7 '+_secEsc(x.a)+'</option>').join('')+'</select><button id="_vadm_mvgo" style="'+B+'background:#1e88e5;border:1px solid #1e88e5;color:#fff;">'+(cid?'MOVE':'MERGE')+'</button>':'<span style="flex:1;font-size:12px;">Make the other venue first (NEW VENUE).</span>')
+    +'<button id="_vadm_mvno" class="hbtn">Cancel</button></div>';
+}
 function vadmFileVid(file){return 'v_'+String(file).replace(/^.*\//,'').replace(/\.json$/i,'').replace(/^BoatRun_/i,'').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,40);}
 function vadmCourseId(x){return String(x.id).replace(/[^A-Za-z0-9_-]/g,'_');}
 function vadmGroups(){const g={};(_crsA.items||[]).forEach(it=>{(g[it.file]=g[it.file]||{file:it.file,area:it.area,items:[]}).items.push(it);});return Object.values(g);}
@@ -6045,7 +6160,7 @@ function vadmDraw(fit){
   let h='';
   if(pre)h+='<div style="'+card+'background:#e3f2fd;border-color:#1e88e5;color:#0d3c61;"><div style="flex:1;font-size:13px;">Adding <b>'+_secEsc(pre.name)+'</b> ('+Math.round(+pre.distance||0)+' m) as a course: open its venue below and tap ADD, or make a new venue first.</div></div>';
   /* 1 venues */
-  h+=H(1,'Venues and their courses','A venue is a place (SIRC). Its courses are the official sectors there (1000 m, 2000 m). Open a venue to draw a new course, EDIT a course\u2019s name or line, or add one of your own sectors as a course. Changes reach every rower.');
+  h+=H(1,'Venues and their courses','A venue is a place (SIRC). Its courses are the official sectors there (1000 m, 2000 m). Open a venue to draw a new course, EDIT a course\u2019s name or line, MOVE a course to another venue, or add one of your own sectors as a course. To join two venues (e.g. SIRC and Nepean into Sydney): make or rename the one to keep, then Merge into… on the other. Times are kept. Changes reach every rower.');
   h+='<div style="'+card+'margin-left:30px;"><input id="_vadm_nn" placeholder="New venue name (e.g. SIRC)" style="'+IN+'flex:1;"><input id="_vadm_na" placeholder="Area (e.g. Sydney, NSW)" style="'+IN+'flex:1;"><button id="_vadm_new" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;">NEW VENUE</button></div>';
   if(_vadmPlace)h+='<div style="margin:0 0 8px 30px;font-size:13px;font-weight:700;color:#fc4c02;">Click the map where '+_secEsc(_vadmPlace.move?_vadmPlace.move.n:_vadmPlace.name)+' is. <button id="_vadm_nocl" class="hbtn" style="margin-left:6px;">Cancel</button></div>';
   _vnA.items.slice().sort((a,b)=>(a.a+a.n).localeCompare(b.a+b.n)).forEach(v=>{
@@ -6054,12 +6169,14 @@ function vadmDraw(fit){
       +'<div data-vadm-open="'+_secEsc(v.vid)+'" style="display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;"><div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:13px;">'+_secEsc(v.n)+(v.flat?' <span style="font-size:10px;color:#c0392b;">OLD - IMPORT IN STEP 2</span>':'')+'</div><div style="font-size:11px;color:var(--muted);">'+_secEsc(v.a)+' · '+v.c.length+' course'+(v.c.length===1?'':'s')+'</div></div><span style="font-size:16px;color:var(--muted);">'+(open?'▾':'›')+'</span></div>';
     if(open){
       h+='<div style="padding:0 12px 10px;">';
-      v.c.forEach(c=>{h+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);"><div style="flex:1;font-size:13px;"><b>'+_secEsc(c.n)+'</b> · '+vnDist(c.d)+'</div>'+(v.flat?'':'<button data-vadm-edc="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid var(--border);color:var(--text);">EDIT</button>')+'<button data-vadm-rmc="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid #c0392b;color:#c0392b;">REMOVE</button></div>';});
+      v.c.forEach(c=>{h+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);"><div style="flex:1;font-size:13px;"><b>'+_secEsc(c.n)+'</b> · '+vnDist(c.d)+'</div>'+(v.flat?'':'<button data-vadm-edc="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid var(--border);color:var(--text);">EDIT</button>')+(v.flat?'':'<button data-vadm-hz="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid #ff3b30;color:#ff3b30;">HAZARDS'+(vadmHzN(v,c.cid)?' ('+vadmHzN(v,c.cid)+')':'')+'</button>')+'<button data-vadm-mvc="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid #1e88e5;color:#1e88e5;">MOVE</button><button data-vadm-rmc="'+_secEsc(v.vid)+'|'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid #c0392b;color:#c0392b;">REMOVE</button></div>';
+        if(_vadmMv&&_vadmMv.vid===v.vid&&_vadmMv.cid===c.cid)h+=vadmMvRow(v,c.cid,IN,B);});
       const cand=vadmCandidates(v);
       h+='<div style="display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--border);"><select data-vadm-cs="'+_secEsc(v.vid)+'" style="'+IN+'flex:1;">'+(cand.length?cand.map(x=>'<option value="'+_secEsc(x.s.id)+'"'+(x.s.id===_vadmPre?' selected':'')+'>'+_secEsc(x.s.name)+' · '+Math.round(+x.s.distance||0)+' m'+(x.s.club?' · club':'')+'</option>').join(''):'<option value="">No sectors of yours near here - draw one first</option>')+'</select>'
         +'<button data-vadm-addc="'+_secEsc(v.vid)+'" '+(cand.length?'':'disabled ')+'style="'+B+'background:transparent;border:1px solid #fc4c02;color:#fc4c02;">ADD FROM MY SECTORS</button></div>'
         +(v.flat?'':'<button data-vadm-drawc="'+_secEsc(v.vid)+'" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;margin-top:8px;padding:9px 14px;">✎ DRAW NEW COURSE</button>');
-      h+='<div style="display:flex;gap:8px;margin-top:10px;"><button data-vadm-ren="'+_secEsc(v.vid)+'" class="hbtn">Rename</button><button data-vadm-mvp="'+_secEsc(v.vid)+'" class="hbtn">Move pin</button><button data-vadm-rmv="'+_secEsc(v.vid)+'" class="hbtn" style="color:#c0392b;">Remove venue</button></div></div>';
+      h+='<div style="display:flex;gap:8px;margin-top:10px;"><button data-vadm-ren="'+_secEsc(v.vid)+'" class="hbtn">Rename</button><button data-vadm-mvp="'+_secEsc(v.vid)+'" class="hbtn">Move pin</button><button data-vadm-mrg="'+_secEsc(v.vid)+'" class="hbtn">Merge into…</button><button data-vadm-rmv="'+_secEsc(v.vid)+'" class="hbtn" style="color:#c0392b;">Remove venue</button></div>'
+        +(_vadmMv&&_vadmMv.vid===v.vid&&_vadmMv.all?vadmMvRow(v,null,IN,B):'')+'</div>';
     }
     h+='</div>';
   });
@@ -6111,6 +6228,21 @@ function vadmDraw(fit){
   body.querySelectorAll('[data-vadm-imp]').forEach(b=>{b.onclick=()=>{const gi=+b.dataset.vadmImp;vadmImport(groups[gi],body.querySelector('[data-vadm-gn="'+gi+'"]').value,body.querySelector('[data-vadm-ga="'+gi+'"]').value);};});
   body.querySelectorAll('[data-vadm-mv]').forEach(b=>{b.onclick=()=>{const a=b.dataset.vadmMv,sel=body.querySelector('[data-vadm-club="'+CSS.escape(a)+'"]');vadmMoveLines(a,sel&&sel.value);};});
   body.querySelector('#_vadm_use')?.addEventListener('click',()=>window.venuesUseAll());
+  body.querySelectorAll('[data-vadm-hz]').forEach(b=>{b.onclick=()=>{const [vid,cid]=b.dataset.vadmHz.split('|');window.openCourseHazards(vid,cid);};});
+  body.querySelectorAll('[data-vadm-mvc]').forEach(b=>{b.onclick=()=>{const [vid,cid]=b.dataset.vadmMvc.split('|');_vadmMv={vid,cid};vadmDraw();};});
+  body.querySelectorAll('[data-vadm-mrg]').forEach(b=>{b.onclick=()=>{_vadmMv={vid:b.dataset.vadmMrg,all:true};vadmDraw();};});
+  body.querySelector('#_vadm_mvno')?.addEventListener('click',()=>{_vadmMv=null;vadmDraw();});
+  body.querySelector('#_vadm_mvgo')?.addEventListener('click',async()=>{
+    const M=_vadmMv,src=M&&_vnA.items.find(x=>x.vid===M.vid),dst=_vnA.items.find(x=>x.vid===body.querySelector('#_vadm_mvto').value);if(!src||!dst)return;
+    const cids=M.all?src.c.map(c=>c.cid):[M.cid];
+    const nm=cids.map(cid=>(src.c.find(c=>c.cid===cid)||{}).n).join(', ');
+    if(!confirm((M.all?'Merge '+src.n+' into '+dst.n+'?\n\nIts courses ('+nm+') move to '+dst.n+' and '+src.n+' is removed.':'Move "'+nm+'" from '+src.n+' to '+dst.n+'?')+'\n\nEveryone keeps their times. The sectors are then named "'+dst.n+' \u00b7 course" - EDIT a course to rename it (e.g. SIRC 2000 m).'))return;
+    let n=0;for(const cid of cids){vadmMsg('Moving… '+(n+1)+' / '+cids.length);if(await venueMoveCourse(src,cid,dst))n++;else break;}
+    if(M.all&&n===cids.length){await navFb('venues/'+src.t+'/'+src.vid,'DELETE');await navFb('venueNames/'+src.vid,'DELETE');}
+    vadmMsg('');_vadmMv=null;_vadmOpen=dst.vid;
+    await venueAfter(dst.t);if(src.t!==dst.t)await venueAfter(src.t);
+    toast((M.all?'Merged into ':'Moved to ')+dst.n+' · '+n+' course'+(n===1?'':'s'),4000);vadmDraw();vnDraw();
+  });
   body.querySelectorAll('[data-vadm-mvp]').forEach(b=>{b.onclick=()=>{const v=_vnA.items.find(x=>x.vid===b.dataset.vadmMvp);if(!v)return;_vadmPlace={move:v};vadmDraw();toast('Click the map where '+v.n+' is',4000);};});
   body.querySelectorAll('[data-vadm-drawc]').forEach(b=>{b.onclick=()=>{const v=_vnA.items.find(x=>x.vid===b.dataset.vadmDrawc);if(!v)return;
     window.drawSector(null,{title:'New course · '+v.n,saveLabel:'Add course',center:vnStart(v),onSave:async(s,name)=>{
