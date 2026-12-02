@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="br-build" content="venues_261202_01">
+<meta name="br-build" content="venues_261202_02">
 <title>BoatRun venues</title>
 <meta name="description" content="Official BoatRun race courses and timed stretches. Everyone rowing there is timed on the same sector, so PBs, squads and Head to Heads line up.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -40,9 +40,9 @@
 <main>
   <div class="brand"><a href="https://boatrun.au">BOATRUN</a></div>
   <h1>Venues</h1>
-  <div class="sub">Official race courses and timed stretches. Everyone rowing there is timed on the same sector, so PBs, squads and Head to Heads line up. Venues near you appear in BoatRun by themselves.</div>
+  <div class="sub">Rowing venues and their official courses. Everyone rowing there is timed on the same courses, so PBs, squads and Head to Heads line up. Courses near you appear in BoatRun by themselves.</div>
   <div id="map"></div>
-  <div class="bar"><input id="q" type="search" placeholder="Search venues or areas"><button id="near">Near me</button></div>
+  <div class="bar"><input id="q" type="search" placeholder="Search venues, areas or courses"><button id="near">Near me</button></div>
   <div class="chips" id="chips"></div>
   <div id="list"><div class="note">Loading venues…</div></div>
   <div class="note">Lanes and hazards come from clubs: in BoatRun, NAVIGATION ▸ follow your club. Want a venue added? <a href="mailto:support@boatrun.au?subject=New%20BoatRun%20venue">Tell us</a>.</div>
@@ -75,20 +75,25 @@
     try { const r = await fetch(DB + 'venues/' + t + '.json'); tiles[t] = r.ok ? ((await r.json()) || {}) : {}; } catch (e) { tiles[t] = {}; }
     return tiles[t];
   }
-  async function course(it) { const T = await tile(it.t), v = T[it.vid]; return v && !v.deleted && v.origin && Array.isArray(v.ref) && v.ref.length > 1 ? v : null; }
+  /* a venue's courses from its tile (an older one-course record has the course at the top) */
+  async function courses(it) {
+    const T = await tile(it.t), V = T[it.vid]; if (!V || V.deleted) return [];
+    const list = V.courses ? Object.values(V.courses) : [V];
+    return list.filter(c => c && !c.deleted && c.origin && Array.isArray(c.ref) && c.ref.length > 1);
+  }
 
   try {
     const r = await fetch(DB + 'venueNames.json');
     if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
     const d = (await r.json()) || {};
-    items = Object.keys(d).map(vid => { const x = d[vid] || {}; return { vid, n: String(x.n || 'Course'), a: String(x.a || '') || 'Other', t: String(x.t || ''), d: Math.round(+x.d || 0), o: Array.isArray(x.o) ? [+x.o[0], +x.o[1]] : null }; }).filter(x => x.t.length === 4);
+    items = Object.keys(d).map(vid => { const x = d[vid] || {}; const c = x.c ? Object.values(x.c).map(q => ({ n: String(q.n || 'Course'), d: Math.round(+q.d || 0) })).sort((p, q) => p.d - q.d) : [{ n: String(x.n || 'Course'), d: Math.round(+x.d || 0) }]; return { vid, n: String(x.n || 'Venue'), a: String(x.a || '') || 'Other', t: String(x.t || ''), c, o: Array.isArray(x.o) ? [+x.o[0], +x.o[1]] : null }; }).filter(x => x.t.length === 4 && x.c.length);
   } catch (e) { listEl.innerHTML = '<div class="err">' + esc(e.message || e) + '</div>'; return; }
   /* older venues have no start position in the list: take it from their tile */
-  await Promise.all(items.filter(x => !x.o).map(async x => { const v = await course(x); if (v) x.o = pts(v)[0]; }));
+  await Promise.all(items.filter(x => !x.o).map(async x => { const v = (await courses(x))[0]; if (v) x.o = pts(v)[0]; }));
 
   function shown() {
     const q = qEl.value.trim().toLowerCase();
-    let s = items.filter(x => (area === 'all' || x.a === area) && (!q || (x.n + ' ' + x.a).toLowerCase().includes(q)));
+    let s = items.filter(x => (area === 'all' || x.a === area) && (!q || (x.n + ' ' + x.a + ' ' + x.c.map(c => c.n).join(' ')).toLowerCase().includes(q)));
     if (me) s.forEach(x => { x.km = x.o ? dist(me, x.o) : 1e12; });
     return s;
   }
@@ -116,19 +121,21 @@
     }
   }
   function rowHtml(x, extra) {
-    return '<div class="row' + (x.vid === sel ? ' sel' : '') + '" data-v="' + esc(x.vid) + '" id="v_' + esc(x.vid) + '"><div class="g"><div class="n">' + esc(x.n) + '</div><div class="d">' + km(x.d) + (extra ? ' · ' + extra : '') + '</div></div>'
+    return '<div class="row' + (x.vid === sel ? ' sel' : '') + '" data-v="' + esc(x.vid) + '" id="v_' + esc(x.vid) + '"><div class="g"><div class="n">' + esc(x.n) + '</div><div class="d">' + x.c.map(c => esc(c.n)).join(' · ') + (extra ? ' · ' + extra : '') + '</div></div>'
       + '<a class="open" href="boatrunmetrics://venue?v=' + encodeURIComponent(x.vid) + '">Open in BoatRun</a></div>';
   }
   async function pick(vid, scroll) {
     sel = vid; draw(false);
     const it = items.find(x => x.vid === vid); if (!it) return;
     if (scroll) { const el = document.getElementById('v_' + vid); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    const v = await course(it); if (!v || !map) return;
+    const cs = await courses(it); if (!cs.length || !map) return;
     if (line) map.removeLayer(line);
-    const p = pts(v);
-    line = L.polyline(p, { color: '#ff2fd0', weight: 5, opacity: .95 }).bindTooltip(v.name || it.n).addTo(map);
-    L.circleMarker(p[p.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#e74c3c', fillOpacity: 1 }).bindTooltip('Finish').addTo(fg);
-    map.fitBounds(L.latLngBounds(p), { padding: [30, 30], maxZoom: 16 });
+    line = L.featureGroup().addTo(map); const all = [];
+    cs.forEach(c => { const p = pts(c); p.forEach(q => all.push(q));
+      L.polyline(p, { color: '#ff2fd0', weight: 5, opacity: .95 }).bindTooltip(String(c.name || 'Course'), { permanent: cs.length > 1, direction: 'right' }).addTo(line);
+      L.circleMarker(p[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1 }).bindTooltip('Start').addTo(line);
+      L.circleMarker(p[p.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#e74c3c', fillOpacity: 1 }).bindTooltip('Finish').addTo(line); });
+    map.fitBounds(L.latLngBounds(all), { padding: [30, 30], maxZoom: 16 });
     document.getElementById('map').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   chipsEl.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { area = b.dataset.a; draw(true); } });
