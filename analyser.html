@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_15">
+<meta name="br-build" content="Analyser_261203_16">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4950,6 +4950,9 @@ function secGeoBig(a,b){
     return d(pa[0],pb[0])>SEC_END_TOL_M||d(pa[pa.length-1],pb[pb.length-1])>SEC_END_TOL_M||Math.abs((+a.distance||0)-(+b.distance||0))>Math.max(10,0.01*(+b.distance||0));
   }catch(e){return true;}
 }
+/* 3 Dec: old "Venue · Course" names on venue sectors -> just the course name */
+function venueNameFix(){let ch=false;SECTORS_DB.forEach(x=>{if(x&&x.venue&&!x.deleted&&typeof x.name==='string'){const i=x.name.indexOf(' \u00b7 ');if(i>0&&x.venueName&&x.name.slice(0,i)===x.venueName){x.name=x.name.slice(i+3);ch=true;}}});if(ch){saveSectors();try{renderStartSectors();}catch(e){}}}
+setTimeout(()=>{try{venueNameFix();}catch(e){}},3000);
 /* 3 Dec: a venue / club course's line was changed - its times were cleared. Offer a rescan of your Drive sessions. */
 let _secChg=[];
 function secChangedNote(ids){
@@ -4977,6 +4980,7 @@ async function venuesRefreshMine(){
   const tiles=[...new Set(SECTORS_DB.filter(s=>s&&s.venue&&!s.deleted&&s.venueTile).map(s=>s.venueTile))];
   if(tiles.length&&await venuesFetchTiles(tiles,false))venuesSync();
 }
+setTimeout(()=>{try{venuesSync();}catch(e){}},4000);   /* 3 Dec: apply course renames from the venues already loaded */
 setTimeout(()=>{venuesRefreshMine().catch(()=>{});},10000);
 setInterval(()=>{venuesRefreshMine().catch(()=>{});},6*3600000);
 /* ── admin writes ── */
