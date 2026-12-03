@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_08">
+<meta name="br-build" content="Analyser_261203_10">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4435,30 +4435,65 @@ window.startSectorCreate=function(editId){
   leafletMap.on('click',_sectorMapClick);
   toast('Click the sector start on the track',4000);
 };
+/* 3 Dec: scanning Drive sessions for sector times.
+   - a bar at the bottom shows what is happening (count, found, Stop)
+   - 4 sessions are downloaded at a time
+   - each session's area is remembered (br_sess_bbox), so later scans skip sessions
+     rowed somewhere else without downloading them again */
+const SESS_BBOX_LS='br_sess_bbox';
+let _scanStop=false;
+function sessBboxGet(){try{return JSON.parse(localStorage.getItem(SESS_BBOX_LS)||'{}')||{};}catch(e){return {};}}
+function sessBboxOf(tr){let a=90,b=180,c=-90,d=-180,n=0;(tr||[]).forEach(p=>{if(p&&p.lat!=null&&p.lon!=null){n++;if(p.lat<a)a=p.lat;if(p.lat>c)c=p.lat;if(p.lon<b)b=p.lon;if(p.lon>d)d=p.lon;}});return n>1?[+a.toFixed(4),+b.toFixed(4),+c.toFixed(4),+d.toFixed(4)]:0;}
+/* could this session have rowed this sector? (its start within 2 km of where the session went) */
+function sessCouldHit(bb,sec){
+  if(bb===0)return false;if(!bb)return true;
+  try{const st=sectorLatLon(sec.ref[0][0],sec.ref[0][1],sec.origin),m=0.02;return st[0]>=bb[0]-m&&st[0]<=bb[2]+m&&st[1]>=bb[1]-m*1.3&&st[1]<=bb[3]+m*1.3;}catch(e){return true;}
+}
+function scanBar(html,done){
+  let el=document.getElementById('_scanbar');
+  if(!el){el=document.createElement('div');el.id='_scanbar';el.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9800;background:#111827;color:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 6px 24px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px;min-width:300px;max-width:92vw;font-size:13px;';document.body.appendChild(el);}
+  el.innerHTML='<div style="flex:1;min-width:0;">'+html+'</div>'+(done?'<button id="_scanbar_x" style="background:transparent;border:1px solid #555;color:#fff;border-radius:8px;padding:5px 10px;cursor:pointer;font-weight:700;">OK</button>':'<button id="_scanbar_stop" style="background:transparent;border:1px solid #f87171;color:#f87171;border-radius:8px;padding:5px 10px;cursor:pointer;font-weight:700;">Stop</button>');
+  el.querySelector('#_scanbar_stop')?.addEventListener('click',()=>{_scanStop=true;});
+  el.querySelector('#_scanbar_x')?.addEventListener('click',()=>el.remove());
+  if(done){clearTimeout(scanBar._t);scanBar._t=setTimeout(()=>{try{el.remove();}catch(e){}},12000);}
+}
 async function runSectorScan(onlyId,pickIds){   // 30 Nov: pickIds = scan just these Drive sessions
   if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
-  if(_sectorScanBusy)return;
+  if(_sectorScanBusy){toast('A scan is already running');return;}
   if(!AnalyserDrive.isSignedIn()){toast('Sign in to Google Drive to scan sessions');return;}
-  if(!SECTORS_DB.some(s=>!s.deleted)){toast('No sectors saved');return;}
+  const targets=SECTORS_DB.filter(s=>!s.deleted&&s.origin&&Array.isArray(s.ref)&&s.ref.length>1&&(!onlyId||s.id===onlyId));
+  if(!targets.length){toast('No sectors saved');return;}
+  const what=onlyId?'"'+_secEsc(targets[0].name)+'"':targets.length+' sector'+(targets.length===1?'':'s');
   const lbl=document.getElementById('sectorlbl'), btn=document.getElementById('sectorScanBtn');
   const setP=t=>{if(lbl)lbl.textContent=t;if(btn)btn.textContent=t;};
-  _sectorScanBusy=true;if(btn)btn.disabled=true;
-  setP('Listing sessions…');
+  const bar=(k,n,skip,found)=>'<b>Scanning sessions for '+what+'</b><div style="margin-top:6px;height:6px;border-radius:3px;background:#374151;overflow:hidden;"><div style="height:100%;width:'+(n?Math.round(k/n*100):0)+'%;background:#fc4c02;"></div></div><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">'+k+' / '+n+' sessions'+(skip?' · '+skip+' elsewhere skipped':'')+' · '+found+' time'+(found===1?'':'s')+' found</div>';
+  _sectorScanBusy=true;_scanStop=false;if(btn)btn.disabled=true;
+  setP('Listing sessions…');scanBar('<b>Scanning sessions for '+what+'</b><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">Listing your Drive sessions…</div>');
   const before={};
   SECTORS_DB.forEach(x=>{if(!x.deleted)before[x.id]={n:(x.results||[]).length,b:x.best?x.best.timeMs:null};});
+  const count=()=>{let n=0;targets.forEach(x=>{const o=before[x.id];if(o)n+=Math.max(0,(x.results||[]).length-o.n);});return n;};
   let files;
-  try{files=(await AnalyserDrive.list()).filter(f=>!_sumParseFn(f.name).erg&&(!pickIds||pickIds.includes(f.id)));}
-  catch(err){_sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}renderSectors();if(!driveAuthExpired(err))toast('Could not load sessions');return;}
-  for(let k=0;k<files.length;k++){
-    const f=files[k];
-    setP('Scanning '+(k+1)+'/'+files.length+'…');
+  try{files=(await AnalyserDrive.list()).filter(f=>/^RowSess_/.test(f.name)&&!_sumParseFn(f.name).erg&&(!pickIds||pickIds.includes(f.id)));}
+  catch(err){_sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}renderSectors();scanBar('Could not list your Drive sessions.',true);if(!driveAuthExpired(err))toast('Could not load sessions');return;}
+  const BB=sessBboxGet();let skipped=0;
+  const todo=files.filter(f=>{if(pickIds)return true;const ok=targets.some(t=>sessCouldHit(BB[f.id],t));if(!ok)skipped++;return ok;});
+  let k=0,stopAuth=false;
+  const one=async f=>{
     try{
       const session=await AnalyserDrive.fetchSession(f.id);
       applySessionUnits(session);
       const conv=sessionToAnalyserFmt(session);
+      BB[f.id]=sessBboxOf(conv.gpsTrace);
       updateSectorsFromData(conv,nameFromFilename(f.name)||conv.name||f.name,f.id,onlyId||null);
-    }catch(err){if(driveAuthExpired(err))break;}
+    }catch(err){if(driveAuthExpired(err))stopAuth=true;}
+    k++;setP('Scanning '+k+'/'+todo.length+'…');scanBar(bar(k,todo.length,skipped,count()));
+  };
+  scanBar(bar(0,todo.length,skipped,0));
+  for(let i=0;i<todo.length&&!_scanStop&&!stopAuth;i+=4){
+    await Promise.all(todo.slice(i,i+4).map(one));
+    if(i%20===0){try{localStorage.setItem(SESS_BBOX_LS,JSON.stringify(BB));}catch(e){}}
   }
+  try{localStorage.setItem(SESS_BBOX_LS,JSON.stringify(BB));}catch(e){}
   let newRes=0,newPB=0;
   SECTORS_DB.forEach(x=>{
     const o=before[x.id];if(!o||x.deleted)return;
@@ -4466,8 +4501,9 @@ async function runSectorScan(onlyId,pickIds){   // 30 Nov: pickIds = scan just t
     if(x.best&&(o.b==null||x.best.timeMs<o.b))newPB++;
   });
   _sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}
-  renderSectors();
-  toast('Scan complete · '+files.length+' session'+(files.length===1?'':'s')+' · '+newRes+' new results · '+newPB+' new PB'+(newPB===1?'':'s'),6000);
+  if(newRes)saveSectors();
+  renderSectors();try{renderStartSectors();}catch(e){}
+  scanBar('<b>'+(_scanStop?'Scan stopped':stopAuth?'Drive sign-in expired':'Scan complete')+'</b> · '+k+' session'+(k===1?'':'s')+' checked'+(skipped?' ('+skipped+' rowed elsewhere skipped)':'')+' · <b>'+newRes+' new time'+(newRes===1?'':'s')+'</b>'+(newPB?' · '+newPB+' new PB'+(newPB===1?'':'s'):''),true);
 }
 window.scanAllSectors=function(){runSectorScan(null);};
 /* 30 Nov: pick one Drive session and scan it for every sector */
@@ -6008,7 +6044,7 @@ async function vnAdd(v,cids){
   if(!got.length){toast('Could not load this venue');return;}
   saveSectors();try{renderStartSectors();}catch(e){}
   toast('Added '+got.length+' course'+(got.length===1?'':'s')+' · '+v.n,4000);vnDraw();
-  if(AnalyserDrive.isSignedIn()&&got.length===1)setTimeout(()=>{if(confirm('Scan all Drive sessions for this course?'))runSectorScan('venue_'+got[0]);},300);
+  if(AnalyserDrive.isSignedIn())setTimeout(()=>{if(confirm('Look through your Drive sessions for times on '+(got.length===1?'this course':'these '+got.length+' courses')+'?'))runSectorScan(got.length===1?'venue_'+got[0]:null);},300);
 }
 async function vnShowVenue(v,fit){
   if(!_crsAMap)return;
@@ -6019,7 +6055,7 @@ async function vnShowVenue(v,fit){
     v.c.forEach(c=>{const x=vnCourse(v,c.cid);if(!x)return;const p=crsAPts(x);p.forEach(q=>all.push(q));
       L.polyline(p,{color:'#ff2fd0',weight:5,opacity:.95}).bindTooltip(c.n).addTo(_vnLines);
       L.circleMarker(p[0],{radius:6,color:'#fff',weight:2,fillColor:'#27ae60',fillOpacity:1}).bindTooltip(c.n+' · start').addTo(_vnLines);
-      L.circleMarker(p[p.length-1],{radius:6,color:'#fff',weight:2,fillColor:'#e74c3c',fillOpacity:1}).bindTooltip(c.n+' · finish').addTo(_vnLines);});
+      L.circleMarker(p[p.length-1],{radius:6,color:'#fff',weight:2,fillColor:'#e74c3c',fillOpacity:1}).bindTooltip(c.n+' · finish').addTo(_vnLines);hzDrawA(_vnLines,x.hz);});
     if(fit!==false&&all.length)_crsAMap.fitBounds(L.latLngBounds(all),{padding:[30,30],maxZoom:16});
   }catch(e){}
 }
@@ -6070,8 +6106,8 @@ function vnDraw(fit){
         +'<button data-vn-cmap="'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid var(--border);color:var(--text);">MAP</button>'
         +(st==='added'?'<span style="'+B+'background:#e8f5e9;border:1px solid #27ae60;color:#1b5e20;">✓ IN MY SECTORS</span>'
           :st==='own'?'<button data-vn-own="'+_secEsc(c.cid)+'" style="'+B+'background:#f39c12;border:1px solid #f39c12;color:#000;">USE COURSE</button>'
-          :'<button data-vn-add="'+_secEsc(c.cid)+'" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;">ADD</button>')+'</div>';});
-    if(fresh.length>1)h+='<button id="_vn_addall" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;padding:10px 14px;margin-top:4px;">ADD ALL '+fresh.length+' COURSES</button>';
+          :'<button data-vn-add="'+_secEsc(c.cid)+'" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;">ADD TO MY SECTORS</button>')+'</div>';});
+    if(fresh.length>1)h+='<button id="_vn_addall" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;padding:10px 14px;margin-top:4px;">ADD ALL '+fresh.length+' TO MY SECTORS</button>';
   }else{
     h+='<input id="_vn_q" type="search" placeholder="Search venues" value="'+_secEsc(_vnQ)+'" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-size:14px;margin-bottom:10px;">';
     if(_vnBusy&&!items.length)h+='<div style="font-size:13px;color:var(--muted);">Loading venues…</div>';
@@ -6894,14 +6930,16 @@ function renderStartSectors(){
   const list=pro?SECTORS_DB.filter(x=>!x.deleted).sort((a,b)=>String(a.name).localeCompare(String(b.name))):[];
   let h='<div class="sz-lhd" style="margin-bottom:8px;">Sectors'+(pro?'<span style="display:flex;gap:6px;"><button class="hbtn" id="sz-sec-import" style="font-size:10px;">Import</button><button class="hbtn" id="sz-sec-draw" style="font-size:10px;">\u270E Draw</button></span>':'')+'</div>';
   h+=crsCardHtml();
+  if(pro&&list.length)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;"><button class="hbtn" id="sz-sec-scan" style="font-size:10px;" title="Look through your Drive sessions for times on your sectors">⟳ Scan for new times</button></span></div>';
   if(!pro)h+='<div class="sz-loading">Sectors and courses are part of Pro: automatic timing, live PB racing and sector history.</div>';
-  else if(!list.length)h+='<div class="sz-loading">No sectors yet. Download a course above, or tap \u270E Draw to draw your own on the map.</div>';
+  else if(!list.length)h+='<div class="sz-loading">No sectors yet. Browse venues above and ADD TO MY SECTORS, or tap \u270E Draw to draw your own on the map.</div>';
   else h+='<div class="sz-panelist" style="max-height:420px;overflow-y:auto;">'+list.map(secTileHtml).join('')+'</div>';
   try{_crsMini&&_crsMini.remove();}catch(e){}_crsMini=null;
   box.innerHTML=h;
   if(pro){
     document.getElementById('sz-sec-draw').onclick=()=>window.drawSector();
     document.getElementById('sz-sec-import').onclick=()=>window.importSectorsFile(renderStartSectors);
+    const sc=document.getElementById('sz-sec-scan');if(sc)sc.onclick=()=>runSectorScan(null);
   }
   document.getElementById('sz-crs-card').onclick=()=>window.openCourses();
   crsMiniDraw();
@@ -6909,6 +6947,15 @@ function renderStartSectors(){
   if(stale&&!_crsMiniTried&&!_vnBusy){_crsMiniTried=true;vnLoad();}
   if(pro)secTilesWire(box,false);
 }
+/* 3 Dec: draw a course's hazards on a map (zone + warning icon) */
+function hzDrawA(layer,list){
+  (list||[]).forEach(h=>{const p=h&&h.pts;if(!p||!p.length)return;const nm=(h.name||'Hazard')+' \u00b7 hazard';
+    if(p.length===1){L.circle(p[0],{radius:Math.max(NAV_HAZ_BUFFER_M,8),color:'#ff3b30',weight:1.5,dashArray:'4 4',fillColor:'#ff3b30',fillOpacity:.28,interactive:false}).addTo(layer);L.marker(p[0],{icon:navHazIconA(),keyboard:false,zIndexOffset:400}).bindTooltip(nm).addTo(layer);}
+    else{L.polyline(p,{color:'#ff3b30',opacity:.3,weight:12,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer);L.polyline(p,{color:'#ff9500',weight:3}).bindTooltip(nm).addTo(layer);L.marker(p[Math.floor(p.length/2)],{icon:navHazIconA(),keyboard:false,zIndexOffset:400}).bindTooltip(nm).addTo(layer);}
+  });
+}
+/* hazards of a venue course sector (null = its venue is not loaded yet) */
+function courseHzA(id){if(String(id).indexOf('venue_')!==0)return [];const cid=String(id).slice(6);for(const T of Object.values(_venueTiles))for(const x of (T.v||[]))if(x.vid===cid)return x.hz||[];return null;}
 window.showSectorOnMap=function(id){
   if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
   const s=SECTORS_DB.find(x=>x.id===id&&!x.deleted);
@@ -6933,6 +6980,11 @@ window.showSectorOnMap=function(id){
     const a=sectorLatLon(g.x+nx*SECTOR_GATE_HALF_M,g.y+ny*SECTOR_GATE_HALF_M,o), b=sectorLatLon(g.x-nx*SECTOR_GATE_HALF_M,g.y-ny*SECTOR_GATE_HALF_M,o);
     L.polyline([a,b],{color:col,weight:4,opacity:0.95}).bindTooltip(st?'Start':'Finish').addTo(map);
   });
+  /* 3 Dec: the course's own hazards (venue courses), and yours / your clubs' */
+  try{navDrawHazardsWithBuffer(map);}catch(e){}
+  if(s.venue){const drawHz=()=>{try{const hz=courseHzA(s.id);if(hz&&hz.length&&document.getElementById('_secmap_map'))hzDrawA(map,hz);}catch(e){}};
+    if(courseHzA(s.id)!==null)drawHz();
+    else{const go=s.venueTile?venuesFetchTiles([s.venueTile],true):venuesAround(ll[0][0],ll[0][1],true);Promise.resolve(go).then(drawHz).catch(()=>{});}}
   map.fitBounds(line.getBounds(),{padding:[40,40]});
   setTimeout(()=>{try{map.invalidateSize();map.fitBounds(line.getBounds(),{padding:[40,40]});}catch(e){}},80);
   const close=()=>{try{map.remove();}catch(e){}overlay.remove();};
