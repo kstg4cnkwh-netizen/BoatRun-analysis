@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="br-build" content="workout_261203_02">
+<title>BoatRun workout</title>
+<meta name="description" content="A rowing workout shared from BoatRun. Open it in BoatRun Metrics or the Analyser to add it to your workouts.">
+<style>
+  :root { --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; --num: "Roboto Condensed", var(--ui); }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #0B1020; color: #fff; font-family: var(--ui); display: flex; justify-content: center; padding: calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  main { width: 100%; max-width: 460px; }
+  .brand { font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #7FB8FF; margin-bottom: 18px; }
+  .brand a { color: inherit; text-decoration: none; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+  .sub { font-size: 15px; color: #C9D2E8; margin-bottom: 18px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; margin-right: 6px; }
+  .card { background: #161D33; border-radius: 16px; padding: 8px 16px; margin-bottom: 16px; }
+  .st { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #26304F; font-size: 15px; }
+  .st:first-child { border-top: none; }
+  .bar { width: 5px; align-self: stretch; border-radius: 3px; flex-shrink: 0; }
+  .st b { font-family: var(--num); font-size: 17px; }
+  .rep { font-size: 12px; font-weight: 800; letter-spacing: .08em; color: #FFB020; padding: 10px 0 0; border-top: 1px solid #26304F; }
+  .in { padding-left: 14px; }
+  .btn { display: block; width: 100%; text-align: center; text-decoration: none; min-height: 54px; line-height: 54px; border-radius: 14px; font-size: 17px; font-weight: 800; margin-bottom: 10px; }
+  .go { background: #27ae60; color: #fff; }
+  .get { border: 2px solid #1E88E5; color: #fff; }
+  .note { font-size: 13px; line-height: 1.5; color: #C9D2E8; }
+  .err { color: #ff8a80; font-size: 15px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main id="m">
+  <div class="brand">BOATRUN</div>
+  <div class="note">Loading the workout…</div>
+</main>
+<script>
+(async function () {
+  const DB = 'https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app';
+  const m = document.getElementById('m');
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const id = (new URLSearchParams(location.search).get('w') || '').replace(/[^A-Za-z0-9]/g, '');
+  const fail = t => { m.innerHTML = '<div class="brand"><a href="https://boatrun.au">BOATRUN</a></div><h1>BoatRun workout</h1><div class="err">' + esc(t) + '</div><a class="btn get" style="margin-top:18px" href="https://boatrun.au">About BoatRun</a>'; };
+  if (!id) return fail('This link is missing its workout code.');
+  let p;
+  try {
+    const r = await fetch(DB + '/shared/' + id + '.json');
+    if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
+    const rec = await r.json();
+    if (!rec || typeof rec.s !== 'string') throw new Error('This workout is no longer shared.');
+    if (rec.z) {
+      const bin = atob(rec.s), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      p = JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    } else p = JSON.parse(rec.s);
+    if (!p || p.kind !== 'wkt' || !p.w) throw new Error('This link is not a workout.');
+  } catch (e) { return fail(e.message || String(e)); }
+
+  const w = p.w, erg = w.venue === 'erg';
+  const clock = s => { s = Math.round(+s || 0); const h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0'); };
+  const dist = v => { v = Math.round(+v || 0); return v >= 1000 && v % 100 === 0 ? (v / 1000) + ' km' : v + ' m'; };
+  const TYPE = { warmup: ['Warm up', '#1E88E5'], work: ['Work', '#27ae60'], rest: ['Rest', '#8e8e93'], cooldown: ['Cool down', '#1E88E5'] };
+  const what = s => {
+    if (s.mode === 'distance') return dist(s.value);
+    if (s.mode === 'time') return clock(s.value);
+    if (s.mode === 'sector') { const z = p.secs && p.secs[s.sectorId]; return (z ? esc(z.name) + ' · ' + dist(z.distance) : 'Sector'); }
+    if (s.mode === 'strokes') return Math.round(+s.value || 0) + ' strokes';
+    return 'Open';
+  };
+  const extra = s => { const x = []; if (s.spmMin || s.spmMax) x.push((s.spmMin && s.spmMax && s.spmMin !== s.spmMax ? s.spmMin + '-' + s.spmMax : (s.spmMin || s.spmMax)) + ' spm'); else if (s.targetRate) x.push(s.targetRate + ' spm'); else if (s.rate) x.push(s.rate + ' spm'); if (s.note) x.push(esc(s.note)); if (s.type === 'work' && s.startWhenRowing) x.push('starts when you row'); return x.length ? ' <span style="color:#A9B3CC;font-size:13px;">· ' + x.join(' · ') + '</span>' : ''; };
+  const row = (s, inner) => { const t = TYPE[s.type] || [s.type || 'Step', '#7FB8FF']; return '<div class="st' + (inner ? ' in' : '') + '"><span class="bar" style="background:' + t[1] + '"></span><span style="flex:1;min-width:0;">' + t[0] + extra(s) + '</span><b>' + what(s) + '</b></div>'; };
+  let steps = '';
+  (w.steps || []).forEach(s => {
+    if (!s) return;
+    if (s.type === 'repeat') { steps += '<div class="rep">' + (Math.round(+s.count || +s.reps || +s.value || 1)) + ' ×</div>'; (s.steps || []).forEach(q => { if (q) steps += row(q, true); }); return; }
+    steps += row(s, false);
+  });
+  const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const deep = 'boatrunmetrics://workout?w=' + encodeURIComponent(id), an = 'https://boatrun.au/analyser.html?w=' + encodeURIComponent(id);
+  document.title = (w.name || 'Workout') + ' · BoatRun';
+  m.innerHTML = '<div class="brand"><a href="https://boatrun.au">BOATRUN</a></div>'
+    + '<h1>' + esc(w.name || 'Workout') + '</h1>'
+    + '<div class="sub"><span class="tag" style="background:' + (erg ? '#c0392b' : '#007aff') + ';">' + (erg ? 'ERG' : 'ON WATER') + '</span>' + (p.from ? 'Shared by ' + esc(p.from) : 'A shared BoatRun workout') + '</div>'
+    + (steps ? '<div class="card">' + steps + '</div>' : '')
+    /* one button: the app on a phone, the Analyser on a computer - workouts sync between them through Drive */
+    + '<a class="btn go" href="' + (phone ? deep : an) + '">Add to my BoatRun workouts</a>'
+    + '<div class="note">BoatRun asks before adding it, and it goes into your own workouts, where you can change it. It syncs to BoatRun Metrics and the Analyser through your Google Drive. Sector steps use your own sector if you have the same one; otherwise they become a distance of the same length.</div>';
+})();
+</script>
+</body>
+</html>
