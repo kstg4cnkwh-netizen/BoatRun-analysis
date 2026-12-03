@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="br-build" content="venues_261202_02">
+<meta name="br-build" content="venues_261203_03">
 <title>BoatRun venues</title>
 <meta name="description" content="Official BoatRun race courses and timed stretches. Everyone rowing there is timed on the same sector, so PBs, squads and Head to Heads line up.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -86,7 +86,7 @@
     const r = await fetch(DB + 'venueNames.json');
     if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
     const d = (await r.json()) || {};
-    items = Object.keys(d).map(vid => { const x = d[vid] || {}; const c = x.c ? Object.values(x.c).map(q => ({ n: String(q.n || 'Course'), d: Math.round(+q.d || 0) })).sort((p, q) => p.d - q.d) : [{ n: String(x.n || 'Course'), d: Math.round(+x.d || 0) }]; return { vid, n: String(x.n || 'Venue'), a: String(x.a || '') || 'Other', t: String(x.t || ''), c, o: Array.isArray(x.o) ? [+x.o[0], +x.o[1]] : null }; }).filter(x => x.t.length === 4 && x.c.length);
+    items = Object.keys(d).map(vid => { const x = d[vid] || {}; const c = x.c ? Object.values(x.c).map(q => ({ n: String(q.n || 'Course'), d: Math.round(+q.d || 0) })).sort((p, q) => p.d - q.d) : [{ n: String(x.n || 'Course'), d: Math.round(+x.d || 0) }]; return { vid, n: String(x.n || 'Venue'), a: String(x.a || '') || 'Other', t: String(x.t || ''), c, o: Array.isArray(x.o) ? [+x.o[0], +x.o[1]] : null }; }).filter(x => x.t.length === 4 && x.c.length && !d[x.vid].ar);
   } catch (e) { listEl.innerHTML = '<div class="err">' + esc(e.message || e) + '</div>'; return; }
   /* older venues have no start position in the list: take it from their tile */
   await Promise.all(items.filter(x => !x.o).map(async x => { const v = (await courses(x))[0]; if (v) x.o = pts(v)[0]; }));
