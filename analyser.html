@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_02">
+<meta name="br-build" content="Analyser_261204_03">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15561,8 +15561,10 @@ function acShEnsure(){
   return true;
 }
 /* cut every pass at a and b (metres along the shared water) */
-function acShApply(a,b){
+function acShApply(a,b,keep){
   const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
+  /* keep: the passes picked before, where they still cover the new stretch */
+  const was=keep?new Set(R.pieces.map((pc,i)=>pc.hj!=null&&pc.x&&(pc.x.picks||[]).includes(pc.hj)?i:-1).filter(i=>i>=0)):null;
   acReset();
   c.shMode=true;c.shA=a;c.shB=b;
   const z=R.secs.find(q=>Math.abs(q.a-a)<3&&Math.abs(q.b-b)<3),L=z&&z.len?Math.round(z.len):Math.round(b-a);
@@ -15572,7 +15574,7 @@ function acShApply(a,b){
     pc.hj=null;const st=brShStats(pc,a,b),x=pc.x;if(!st||!x||!x.on)return;
     const T=[[0,0]];pc.T.forEach(q=>{if(q[0]>st.t0&&q[0]<st.t1)T.push([(q[0]-st.t0)/1000,(q[1]-a)*L/(b-a)]);});T.push([(st.t1-st.t0)/1000,L]);
     pc.hj=x.hits.length;x.hits.push({startT:st.t0,endT:st.t1,timeMs:st.t1-st.t0,trace:T});
-    if(n<8){x.picks.push(pc.hj);n++;}
+    if(was&&was.size?was.has(R.pieces.indexOf(pc)):n<8){x.picks.push(pc.hj);n++;}
     if(!ref)ref={x,st};
   });
   let sec=null;
@@ -15618,8 +15620,14 @@ function acShHtml(){
   return '<div style="padding:8px 10px;border-radius:10px;background:var(--s2);margin-bottom:10px;">'
     +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:12px;font-weight:800;">SHARED WATER</span><span style="font-size:11px;color:var(--muted);">'+R.n+' sessions · '+R.pieces.length+' passes · '+(R.hi-R.lo>=1000?((R.hi-R.lo)/1000).toFixed(1)+' km':Math.round(R.hi-R.lo)+' m')+' · drag across the charts to pick a stretch</span><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">'+chips+'</span></div>'
     +dirs+'<div id="_ac_shsel" style="font-size:12px;font-weight:700;margin-top:6px;color:#7fb8ff;">'+acShSelTxt()+'</div>'
-    +rows
+    +rows+acShSliders()
     +'<div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px;"><span><span style="display:inline-block;width:12px;height:9px;background:rgba(255,122,47,.45);vertical-align:middle;margin-right:4px;"></span>Sector</span><span><span style="display:inline-block;width:12px;height:9px;background:rgba(30,136,229,.5);vertical-align:middle;margin-right:4px;"></span>Chosen stretch</span><span>Higher = faster · tap a row to add or remove it</span></div></div>';
+}
+/* 4 Dec: move the stretch with sliders - start, end, or slide the whole stretch along */
+function acShSliders(){
+  const c=_ac,R=c.sh.res;if(!c.shMode)return '';const L=R.hi-R.lo,v=s=>Math.round((s-R.lo)/L*1000);
+  const row=(k,t,val,s)=>'<label style="display:flex;align-items:center;gap:10px;margin-top:6px;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--muted);"><span style="width:180px;text-align:right;">'+t+'</span><input type="range" min="0" max="1000" step="1" value="'+val+'" data-shsl="'+k+'" style="flex:1;accent-color:#1e88e5;"><span data-shslv="'+k+'" style="width:240px;color:var(--text);font-weight:700;letter-spacing:0;">'+Math.round(s-R.lo)+' m</span></label>';
+  return '<div style="margin-top:6px;">'+row('a','START',v(c.shA),c.shA)+row('b','END',v(c.shB),c.shB)+row('m','SLIDE THE STRETCH',v((c.shA+c.shB)/2),(c.shA+c.shB)/2)+'</div>';
 }
 function acShSelTxt(){const c=_ac,R=c.sh&&c.sh.res;if(!R||!c.shMode)return 'No stretch picked';const z=R.secs.find(q=>Math.abs(q.a-c.shA)<3&&Math.abs(q.b-c.shB)<3);return (z&&z.len?Math.round(z.len):Math.round(c.shB-c.shA))+' m'+(z?' · '+_secEsc(z.name||'Sector'):' · '+Math.round(c.shA-R.lo)+' to '+Math.round(c.shB-R.lo)+' m along');}
 function acShWire(el){
@@ -15632,6 +15640,16 @@ function acShWire(el){
     const pc=R.pieces[+b.dataset.shpick],x=pc.x;if(!c.shMode||pc.hj==null||!x){toast('That pass didn’t row all of the stretch');return;}
     if(x.picks.includes(pc.hj)){if(x.picks.length===1){toast('Keep at least one pass - untick the session to hide it');return;}x.picks=x.picks.filter(v=>v!==pc.hj);}else x.picks=x.picks.concat(pc.hj);
     acSetHit(x);acStyleLines();acRenderRes();
+  });
+  el.querySelectorAll('[data-shsl]').forEach(inp=>{
+    let A=c.shA,B=c.shB;
+    inp.oninput=()=>{const s=R.lo+(+inp.value/1000)*(R.hi-R.lo),k=inp.dataset.shsl;A=c.shA;B=c.shB;
+      if(inp._a!=null){A=inp._a;B=inp._b;}
+      if(k==='a')A=Math.min(s,B-50);else if(k==='b')B=Math.max(s,A+50);else{const len=B-A;let a=s-len/2;a=Math.max(R.lo,Math.min(R.hi-len,a));A=a;B=a+len;}
+      inp._a=A;inp._b=B;acShDraw(A,B);
+      el.querySelectorAll('[data-shslv]').forEach(o=>{const q=o.dataset.shslv;o.textContent=Math.round((q==='a'?A:q==='b'?B:(A+B)/2)-R.lo)+' m';});
+      const t=document.getElementById('_ac_shsel');if(t)t.textContent=Math.round(B-A)+' m · '+Math.round(A-R.lo)+' to '+Math.round(B-R.lo)+' m along';};
+    inp.onchange=()=>{if(inp._a==null)return;let a=inp._a,b=inp._b;inp._a=inp._b=null;R.secs.forEach(z=>{if(Math.abs(a-z.a)<15)a=z.a;if(Math.abs(b-z.b)<15)b=z.b;});acShApply(a,b,true);};
   });
   let drag=null;
   const sAt=(cv,e)=>{const r=cv.getBoundingClientRect();return R.lo+Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(R.hi-R.lo);};
