@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_22">
+<meta name="br-build" content="Analyser_261203_23">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18154,7 +18154,8 @@ function renderLoadPanel(){
       return s+'</div>';
     })()
     +(()=>{try{const hv=tlHrv();if(!hv)return '';return '<div style="font-size:12px;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--s2);border:1px solid var(--border);border-left:5px solid '+(hv.wait?'var(--border)':hrvTrendCol(hv.st))+';line-height:1.5;">'+hrvTrendHtml(hv)+'</div>';}catch(e){return '';}})()   // 25 Nov: HRV trend
-    +'<canvas id="tl-chart" style="display:block;width:100%;height:210px;"></canvas>'
+    +'<div id="tl-zoom" style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap;margin:0 0 6px;">'+tlZoomBtns()+'</div>'
+    +'<canvas id="tl-chart" style="display:block;width:100%;height:'+(_tlBig?400:210)+'px;"></canvas>'
     +'<div style="display:flex;justify-content:flex-end;margin:2px 0 8px;font-size:11px;color:var(--muted);align-items:center;">Chart key'+ib(CHART_INFO)+'</div>';
   /* selected day (or today) */
   const day=(typeof _calSel!=='undefined'&&_calSel)?_calSel:todayK;
@@ -18280,6 +18281,14 @@ function tlTipShow(seg,cx,cy,pin){   // 30 Nov: one box per day - acute, chronic
   d.querySelectorAll('[data-tl-open]').forEach(b=>{b.onclick=()=>{const it=its[+b.dataset.tlOpen];tlTipHide();const op=(_wktCtx&&typeof _calPersonal!=='undefined'&&_calPersonal)?_calPersonal.open:_calOpen;if(op)op(it.x.f,it.x.p,b);};});
 }
 function tlSegAt(cv,e){const G=_tlGeo;if(!G)return null;const b=cv.getBoundingClientRect(),px=e.clientX-b.left,py=e.clientY-b.top;if(px<G.PL-4||px>G.PL+G.pw+4||py<0||py>G.H)return null;const i=Math.max(0,Math.min(G.N-1,Math.round(G.N>1?(px-G.PL)/G.pw*(G.N-1):0)));return {i,day:G.D.days[G.o+i]};}   // 30 Nov: whole day under the pointer
+/* 3 Dec: chart zoom (2 wk / 6 wk / 3 mo / all) and a taller chart, remembered */
+let _tlZoom=(()=>{try{return localStorage.getItem('tl_zoom')||'all';}catch(e){return 'all';}})(),_tlBig=(()=>{try{return localStorage.getItem('tl_big')==='1';}catch(e){return false;}})();
+function tlZoomWin(D,z){const W={'2w':[10,4],'6w':[30,12],'3m':[70,21]}[z];if(!W)return {o:Math.max(0,D.ti-90),e:D.days.length-1};return {o:Math.max(0,D.ti-W[0]),e:Math.min(D.days.length-1,D.ti+W[1])};}
+function tlZoomBtns(){return [['2w','2 wk'],['6w','6 wk'],['3m','3 mo'],['all','All']].map(z=>'<button data-tl-zoom="'+z[0]+'" class="filt-chip'+(_tlZoom===z[0]?' on':'')+'" style="font-size:11px;padding:4px 10px;">'+z[1]+'</button>').join('')+'<button data-tl-big="1" class="filt-chip'+(_tlBig?' on':'')+'" style="font-size:11px;padding:4px 10px;" title="Taller chart">'+(_tlBig?'\u2921 Smaller':'\u2922 Taller')+'</button>';}
+document.addEventListener('click',e=>{const z=e.target.closest&&e.target.closest('[data-tl-zoom],[data-tl-big]');if(!z)return;
+  if(z.dataset.tlZoom){_tlZoom=z.dataset.tlZoom;try{localStorage.setItem('tl_zoom',_tlZoom);}catch(er){}}else{_tlBig=!_tlBig;try{localStorage.setItem('tl_big',_tlBig?'1':'0');}catch(er){}}
+  const bx=document.getElementById('tl-zoom');if(bx)bx.innerHTML=tlZoomBtns();const cv=document.getElementById('tl-chart');if(cv)cv.style.height=(_tlBig?400:210)+'px';
+  try{if(_tlGeo&&_tlGeo.D)tlDrawChart(_tlGeo.D);}catch(er){}});
 function tlDrawChart(D){
   const cv=document.getElementById('tl-chart');if(!cv)return;
   if(!cv._tlTip){cv._tlTip=1;
@@ -18291,8 +18300,8 @@ function tlDrawChart(D){
   const dpr=window.devicePixelRatio||1;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
   const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
   const cs=getComputedStyle(document.body),MUT=(cs.getPropertyValue('--muted')||'#888').trim()||'#888',BRD=(cs.getPropertyValue('--border')||'#ccc').trim()||'#ccc',TXT=(cs.getPropertyValue('--text')||'#000').trim()||'#000';
-  const o=Math.max(0,D.ti-90),N=D.days.length-o,tI=D.ti-o;     // 90 days back, then on to the race
-  const PL=30,PR=6,BY=4,T1=18,B1=118,SY=124,T2=140,B2=H-16,pw=W-PL-PR;
+  const _zw=tlZoomWin(D,_tlZoom),o=_zw.o,N=_zw.e-o+1,tI=D.ti-o;     // All: 90 days back, then on to the race. 3 Dec: or zoomed
+  const PL=30,PR=6,BY=4,T1=18,B1=Math.round((H-16)*0.61),SY=B1+6,T2=B1+22,B2=H-16,pw=W-PL-PR;
   const x=i=>PL+(N>1?i/(N-1):0.5)*pw,bw=Math.max(1,pw/N-1);
   _tlGeo={D,o,N,tI,PL,pw,H};   // 30 Nov: day hover
   let mL=1,mA=1;const mF=2;
@@ -18302,6 +18311,7 @@ function tlDrawChart(D){
   // month lines + labels
   ctx.strokeStyle=BRD;ctx.fillStyle=MUT;ctx.lineWidth=1;ctx.textAlign='left';
   for(let i=0;i<N;i++){const k=D.days[o+i];if(k.slice(8)==='01'){const xx=x(i);ctx.beginPath();ctx.moveTo(xx,T1);ctx.lineTo(xx,B2);ctx.stroke();ctx.fillText(new Date(k+'T12:00:00').toLocaleDateString('en-AU',{month:'short'}),xx+3,H-6);}}
+  if(N<=60){ctx.textAlign='center';ctx.globalAlpha=.7;for(let i=0;i<N;i++){const k=D.days[o+i],dw=new Date(k+'T12:00:00');if(dw.getDay()===1&&k.slice(8)!=='01')ctx.fillText(String(dw.getDate()),x(i),H-6);}ctx.globalAlpha=1;ctx.textAlign='left';}   /* 3 Dec: zoomed - Monday dates */
   // training blocks back from the target race
   if(D.target){
     const ri=D.days.indexOf(D.target.day)-o;let e=ri;
