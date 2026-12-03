@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_25">
+<meta name="br-build" content="Analyser_261203_28">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -7511,7 +7511,7 @@ window._secCmpVideo=function(){
       const el=(performance.now()-t0)/1000,t=Math.max(0,Math.min(c.dur,(el-HOLD0)*spd*1000));
       frame(t);
       msg.textContent='Recording '+Math.round(Math.min(1,el/(len+HOLD0+HOLD1))*100)+'% — keep this tab on screen';
-      if(el<len+HOLD0+HOLD1)requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
+      if(brOutroTick(cv,el,len+HOLD0+HOLD1))requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
     };
     requestAnimationFrame(tick);
   };
@@ -22920,11 +22920,51 @@ function vidExportFrame(){
   vidExportSchedule();
 }
 
+/* 3 Dec: every saved video ends with a short BoatRun card (same as Metrics) */
+const BR_OUTRO=2.5;
+let _brOutroLogo=null;
+function brOutroLoad(){ if(_brOutroLogo) return; const im=new Image(); im.onload=()=>{ _brOutroLogo=im; }; im.src='icons/icon-192.png'; }
+function brOutroRR(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+function brOutroA(c,W,H,t){
+  brOutroLoad();
+  const F="'Space Grotesk',Inter,-apple-system,BlinkMacSystemFont,sans-serif", mn=Math.min(W,H);
+  const ease=x=>{ x=Math.max(0,Math.min(1,x)); return 1-Math.pow(1-x,3); }, back=x=>{ x=Math.max(0,Math.min(1,x)); const k=1.7; return 1+(k+1)*Math.pow(x-1,3)+k*Math.pow(x-1,2); };
+  c.save(); c.setTransform(1,0,0,1,0,0); c.globalAlpha=ease(t/0.35);
+  const g=c.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0B1020'); g.addColorStop(1,'#12233F'); c.fillStyle=g; c.fillRect(0,0,W,H);
+  const cy=H*0.38, L=mn*0.24*back((t-0.15)/0.55);
+  if(L>1){ c.save(); brOutroRR(c,W/2-L/2,cy-L/2,L,L,L*0.22); c.clip();
+    const lg=_brOutroLogo&&_brOutroLogo.complete&&_brOutroLogo.naturalWidth?_brOutroLogo:null;
+    if(lg) c.drawImage(lg,W/2-L/2,cy-L/2,L,L); else { c.fillStyle='#FF7A2F'; c.fillRect(W/2-L/2,cy-L/2,L,L); c.fillStyle='#fff'; c.font='800 '+Math.round(L*0.6)+'px '+F; c.textAlign='center'; c.textBaseline='middle'; c.fillText('B',W/2,cy+L*0.03); }
+    c.restore(); }
+  const ta=ease((t-0.55)/0.4), ty=cy+mn*0.3+mn*0.06*(1-ta);
+  c.textAlign='center'; c.textBaseline='middle';
+  c.globalAlpha=ta; c.fillStyle='rgba(255,255,255,.6)'; c.font='700 '+Math.round(mn*0.035)+'px '+F; c.fillText('MADE WITH',W/2,ty-mn*0.075);
+  c.fillStyle='#fff'; c.font='800 '+Math.round(mn*0.1)+'px '+F; c.fillText('BoatRun',W/2,ty);
+  const bw=mn*0.3*ease((t-0.8)/0.5); c.fillStyle='#FF7A2F'; brOutroRR(c,W/2-bw/2,ty+mn*0.065,Math.max(0.1,bw),mn*0.012,mn*0.006); c.fill();
+  c.globalAlpha=ease((t-1.0)/0.4); c.fillStyle='#7FB8FF'; c.font='700 '+Math.round(mn*0.045)+'px '+F; c.fillText('boatrun.au',W/2,ty+mn*0.14);
+  c.restore();
+}
+/* real-time recorders: draw the card over the canvas for BR_OUTRO s after the main part, then stop */
+function brOutroTick(cv,el,TT){ if(el<TT) return true; if(el<TT+BR_OUTRO){ try{ brOutroA(cv.getContext('2d'),cv.width,cv.height,el-TT); }catch(e){} return true; } return false; }
 function vidFinishExport(){
   const X=VID_EXPORT; if(!X) return;
   if(X.raf){ cancelAnimationFrame(X.raf); X.raf=null; }
   if(X.vfc!=null && X.el.cancelVideoFrameCallback){ try{ X.el.cancelVideoFrameCallback(X.vfc); }catch(e){} X.vfc=null; }
   try{ X.el.pause(); }catch(e){}
+  if(X.outro) return;
+  if(!X.cancelled && X.cctx){
+    X.outro=true;
+    const snap=document.createElement('canvas'); snap.width=X.Ow; snap.height=X.Oh; try{ snap.getContext('2d').drawImage(X.comp,0,0); }catch(e){}
+    const t0=performance.now();
+    const step=()=>{
+      if(VID_EXPORT!==X||X.cancelled) return;
+      const t=(performance.now()-t0)/1000;
+      X.cctx.setTransform(1,0,0,1,0,0); X.cctx.globalAlpha=1; X.cctx.drawImage(snap,0,0); brOutroA(X.cctx,X.Ow,X.Oh,Math.min(t,BR_OUTRO));
+      if(X.vtrack){ try{ X.vtrack.requestFrame(); }catch(e){} }
+      if(t<BR_OUTRO) requestAnimationFrame(step); else { try{ if(X.rec.state!=='inactive') X.rec.stop(); }catch(e){} }
+    };
+    step(); return;
+  }
   try{ if(X.rec.state!=='inactive') X.rec.stop(); }catch(e){}
 }
 
@@ -23061,6 +23101,18 @@ async function vidExportWC(){
     while(enc.encodeQueueSize>4 && !X.cancelled) await new Promise(r=>setTimeout(r,10));
     if(X.n%10===0) vidDraw();
     vidExportProgress(n/FPS,total);
+  }
+  if(!X.cancelled && !encErr && X.n){
+    brOutroLoad(); await new Promise(r=>setTimeout(r,200));
+    const snap=document.createElement('canvas'); snap.width=Ow; snap.height=Oh; snap.getContext('2d').drawImage(comp,0,0);
+    const OF=Math.round(BR_OUTRO*FPS);
+    for(let k=0;k<OF&&!X.cancelled;k++){
+      cctx.setTransform(1,0,0,1,0,0); cctx.globalAlpha=1; cctx.drawImage(snap,0,0); brOutroA(cctx,Ow,Oh,k/FPS);
+      const fr=new VideoFrame(comp,{timestamp:Math.round((N+k)*FD),duration:Math.round(FD)});
+      try{ enc.encode(fr,{keyFrame:k===0}); }catch(e){ encErr=e; }
+      fr.close(); X.n++; if(encErr) break;
+      while(enc.encodeQueueSize>4 && !X.cancelled) await new Promise(r=>setTimeout(r,10));
+    }
   }
   try{ el.playbackRate=X.rate; }catch(e){}
   if(X.cancelled){ try{ enc.close(); }catch(e){} vidExportCleanup(); toast('Export cancelled'); return; }
@@ -23468,7 +23520,7 @@ window.rvOpenExport=function(){
       const el=(performance.now()-t0)/1000, p=Math.max(0,Math.min(1,(el-HOLD0)/dur));
       rvFrame(ctx,W,H,lay,mp,D,p,dur);
       msg.textContent='Recording '+Math.round(Math.min(1,el/(dur+HOLD0+HOLD1))*100)+'% — keep this tab on screen';
-      if(el<dur+HOLD0+HOLD1)requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
+      if(brOutroTick(cv,el,dur+HOLD0+HOLD1))requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
     };
     requestAnimationFrame(tick);
   };
@@ -23600,8 +23652,6 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   ctx.lineWidth=1;ctx.textAlign='right';ctx.font='600 '+fA+'px '+F;
   for(let v=Math.ceil(D.lo/step)*step;v<=D.hi;v+=step){const y=Y(v);ctx.strokeStyle=v===0?'rgba(255,255,255,.45)':'rgba(255,255,255,.10)';ctx.beginPath();ctx.moveTo(px,y);ctx.lineTo(px+pw,y);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(String(v),px-8,y+fA*0.35);}
   ctx.textAlign='center';ctx.fillStyle='rgba(255,255,255,.7)';
-  ctx.fillText('Catch',X(0)+fA*1.6,bot+fA*1.6);ctx.fillText(D.FORCE?'Finish':'Catch',X(1)-fA*1.6,bot+fA*1.6);
-  if(!D.multi){const fr=D.secs[0].df[st[0].i];if(!D.FORCE&&fr!=null){ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(255,255,255,.35)';ctx.beginPath();ctx.moveTo(X(fr),top);ctx.lineTo(X(fr),bot);ctx.stroke();ctx.setLineDash([]);ctx.fillText('Finish',X(fr),bot+fA*1.6);}}
   const path=(arr,upto)=>{const last=Math.max(1,Math.round(upto*(CURVE_POINTS-1)));ctx.beginPath();for(let q=0;q<=last;q++){const x=X(q/(CURVE_POINTS-1)),y=Y(arr[q]);q?ctx.lineTo(x,y):ctx.moveTo(x,y);}return last;};
   ctx.lineJoin='round';ctx.lineCap='round';
   const thin=Math.max(2,mn/(D.multi?380:420)), thick=Math.max(D.multi?4:5,mn/(D.multi?210:170));
@@ -23791,7 +23841,7 @@ window.svOpenExport=function(opts){
       const el=(performance.now()-t0)/1000,p=Math.max(0,Math.min(1,(el-HOLD0)/dur));
       svFrame(ctx,W,H,lay,D,p,dur);
       msg.textContent='Recording '+Math.round(Math.min(1,el/(dur+HOLD0+HOLD1))*100)+'% — keep this tab on screen';
-      if(el<dur+HOLD0+HOLD1)requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
+      if(brOutroTick(cv,el,dur+HOLD0+HOLD1))requestAnimationFrame(tick);else{try{rec.stop();}catch(e){}}
     };
     requestAnimationFrame(tick);
   };
