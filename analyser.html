@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_08">
+<meta name="br-build" content="Analyser_261204_09">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15625,7 +15625,8 @@ function acShEnsure(){
 function acShApply(a,b,keep){
   const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
   /* keep: the passes picked before, where they still cover the new stretch */
-  const was=keep?new Set(R.pieces.map((pc,i)=>pc.hj!=null&&pc.x&&(pc.x.picks||[]).includes(pc.hj)?i:-1).filter(i=>i>=0)):null;
+  /* 4 Dec: every pass that covers the stretch is in (up to 8), except ones taken out on the charts */
+  if(!keep||!c.shOff)c.shOff=new Set();const off=c.shOff;
   acReset();
   c.shMode=true;c.shA=a;c.shB=b;
   const z=R.secs.find(q=>Math.abs(q.a-a)<3&&Math.abs(q.b-b)<3),L=z&&z.len?Math.round(z.len):Math.round(b-a);
@@ -15635,7 +15636,7 @@ function acShApply(a,b,keep){
     pc.hj=null;const st=brShStats(pc,a,b),x=pc.x;if(!st||!x||!x.on)return;
     const T=[[0,0]];pc.T.forEach(q=>{if(q[0]>st.t0&&q[0]<st.t1)T.push([(q[0]-st.t0)/1000,(q[1]-a)*L/(b-a)]);});T.push([(st.t1-st.t0)/1000,L]);
     pc.hj=x.hits.length;x.hits.push({startT:st.t0,endT:st.t1,timeMs:st.t1-st.t0,trace:T});
-    if(was&&was.size?was.has(R.pieces.indexOf(pc)):n<8){x.picks.push(pc.hj);n++;}
+    if(n<8&&!off.has(R.pieces.indexOf(pc))){x.picks.push(pc.hj);n++;}
     if(!ref)ref={x,st};
   });
   let sec=null;
@@ -15702,14 +15703,15 @@ function acShSliders(){const c=_ac,R=c.sh.res;if(!c.shMode)return '';return '<di
 function acShSelTxt(){const c=_ac,R=c.sh&&c.sh.res;if(!R||!c.shMode)return 'No stretch picked';const z=R.secs.find(q=>Math.abs(q.a-c.shA)<3&&Math.abs(q.b-c.shB)<3);return (z&&z.len?Math.round(z.len):Math.round(c.shB-c.shA))+' m'+(z?' · '+_secEsc(z.name||'Sector'):' · '+Math.round(c.shA-R.lo)+' to '+Math.round(c.shB-R.lo)+' m along');}
 function acShWire(el){
   const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
-  el.querySelectorAll('[data-shsec]').forEach(b=>b.onclick=()=>{const z=R.secs[+b.dataset.shsec];acShApply(z.a,z.b);});
+  el.querySelectorAll('[data-shsec]').forEach(b=>b.onclick=()=>{const z=R.secs[+b.dataset.shsec];acShApply(z.a,z.b,true);});
   el.querySelectorAll('[data-shdir]').forEach(b=>b.onclick=()=>{const sh=c.sh;sh.di=+b.dataset.shdir;sh.res=sh.dirs[sh.di];acShApply(sh.res.lo,sh.res.hi);});
-  el.querySelectorAll('[data-shall]').forEach(b=>b.onclick=()=>acShApply(R.lo,R.hi));
+  el.querySelectorAll('[data-shall]').forEach(b=>b.onclick=()=>acShApply(R.lo,R.hi,true));
   el.querySelectorAll('[data-shmost]').forEach(b=>b.onclick=()=>acShApply(R.pickA,R.pickB));
   el.querySelectorAll('[data-shbest]').forEach(b=>b.onclick=()=>acShApply(R.bestA,R.bestB));
   el.querySelectorAll('[data-shpick]').forEach(b=>b.onclick=()=>{
     const pc=R.pieces[+b.dataset.shpick],x=pc.x;if(!c.shMode||pc.hj==null||!x){toast('That pass didn’t row all of the stretch');return;}
-    if(x.picks.includes(pc.hj)){if(x.picks.length===1){toast('Keep at least one pass - untick the session to hide it');return;}x.picks=x.picks.filter(v=>v!==pc.hj);}else x.picks=x.picks.concat(pc.hj);
+    const pi=R.pieces.indexOf(pc);c.shOff=c.shOff||new Set();
+    if(x.picks.includes(pc.hj)){if(x.picks.length===1){toast('Keep at least one pass - untick the session to hide it');return;}x.picks=x.picks.filter(v=>v!==pc.hj);c.shOff.add(pi);}else{x.picks=x.picks.concat(pc.hj);c.shOff.delete(pi);}
     acSetHit(x);acStyleLines();acRenderRes();
   });
   /* 4 Dec: one slider - live while moving, cut again when let go (picks kept where they still cover it) */
@@ -15720,7 +15722,7 @@ function acShWire(el){
   el.querySelectorAll('[data-shstrip]').forEach(cv=>{
     cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(er){}drag={cv,s0:sAt(cv,e)};};
     cv.onpointermove=e=>{if(!drag||drag.cv!==cv)return;const s1=sAt(cv,e);if(Math.abs(s1-drag.s0)<20)return;drag.a=Math.min(drag.s0,s1);drag.b=Math.max(drag.s0,s1);acShDraw(drag.a,drag.b);const t=document.getElementById('_ac_shsel');if(t)t.textContent=Math.round(drag.b-drag.a)+' m';};
-    cv.onpointerup=cv.onpointercancel=()=>{if(!drag)return;const d=drag;drag=null;if(d.a==null)return;let a=d.a,b=d.b;if(b-a<50)b=Math.min(R.hi,a+50);R.secs.forEach(z=>{if(Math.abs(a-z.a)<15)a=z.a;if(Math.abs(b-z.b)<15)b=z.b;});acShApply(a,b);};
+    cv.onpointerup=cv.onpointercancel=()=>{if(!drag)return;const d=drag;drag=null;if(d.a==null)return;let a=d.a,b=d.b;if(b-a<50)b=Math.min(R.hi,a+50);R.secs.forEach(z=>{if(Math.abs(a-z.a)<15)a=z.a;if(Math.abs(b-z.b)<15)b=z.b;});acShApply(a,b,true);};
   });
   acShDraw();
 }
