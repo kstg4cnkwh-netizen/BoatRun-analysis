@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_11">
+<meta name="br-build" content="Analyser_261203_12">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4880,7 +4880,7 @@ function secRefreshViews(){
      /venueNames/{vid}    = {n,a,t,o:[lat,lon],c:{cid:{n,d}}}   (the list everyone reads)
    tile = 4-character geohash of the venue (about 40 x 20 km). The tiles around a
    session's start are fetched; each course becomes a sector with the fixed id
-   venue_{cid}, named "Venue · Course". (An older one-course record, with the course
+   venue_{cid}, named after the course (e.g. "SIRC 1000m"). (An older one-course record, with the course
    at the top, is read as one course.)
    ═════════════════════════════════════════════════════════════════ */
 const VENUE_TILE_LS='br_venue_tiles2';
@@ -4899,7 +4899,7 @@ function venueFlat(d){
     Object.values(V.courses||{}).forEach(C=>{
       if(!C||!C.cid)return;
       const hz=Object.keys(C.hz||{}).map(k=>{const q=C.hz[k];if(!q)return null;const pts=(Array.isArray(q.pts)?q.pts:[]).filter(p=>Array.isArray(p)&&isFinite(+p[0])&&isFinite(+p[1])).map(p=>[+p[0],+p[1]]);return pts.length?{id:'vhz_'+C.cid+'_'+k,hid:k,name:String(q.name||'Hazard').slice(0,60),mode:'hazard',pts,venueHz:true}:null;}).filter(Boolean);   /* 3 Dec: course hazards */
-      out.push({vid:String(C.cid),name:(vn+' · '+String(C.name||'Course')).slice(0,60),cname:String(C.name||'Course'),area:String(V.area||''),venue:vn,venueId:String(V.vid),origin:C.origin,bearing:C.bearing,distance:C.distance,corridor:C.corridor,finish:C.finish||null,ref:C.ref,upd:+C.upd||1,deleted:!!(V.deleted||C.deleted),archived:!!(V.archived||C.archived),hz});
+      out.push({vid:String(C.cid),name:String(C.name||'Course').slice(0,60),cname:String(C.name||'Course'),area:String(V.area||''),venue:vn,venueId:String(V.vid),origin:C.origin,bearing:C.bearing,distance:C.distance,corridor:C.corridor,finish:C.finish||null,ref:C.ref,upd:+C.upd||1,deleted:!!(V.deleted||C.deleted),archived:!!(V.archived||C.archived),hz});
     });
   });
   return out;
@@ -4925,7 +4925,7 @@ function venuesSync(){
     if(ix<0){if(x.archived)return;SECTORS_DB.push({id,created:new Date().toISOString(),best:null,results:[],...def});ch=true;return;}   /* 3 Dec: archived = kept by those who have it, not given to anyone new */
     const s=SECTORS_DB[ix];if(s.deleted)return;
     if((s.rev||0)!==rev){const geo=secGeoBig(s,x);if(geo&&(s.best||(s.results||[]).length))chg.push(id);SECTORS_DB[ix]={...s,...def,best:geo?null:s.best,results:geo?[]:(s.results||[])};ch=true;}
-    else if(s.venueTile!==x.vt){s.venueTile=x.vt;ch=true;}
+    else if(s.venueTile!==x.vt||s.name!==x.name||s.venueName!==x.venue){s.venueTile=x.vt;s.name=x.name;s.venueName=x.venue;ch=true;}   /* 3 Dec: names follow the venue */
   }));
   if(chg.length)secChangedNote(chg);
   if(ch){saveSectors();try{if(SESSIONS.length)renderSectors();}catch(e){}}
@@ -5034,7 +5034,7 @@ async function venueRemoveVenue(v){
 async function venueRename(v,name,area){
   const V=await venueGet(v.t,v.vid);if(!V)return false;
   V.name=String(name).slice(0,40);V.area=String(area||'').slice(0,60);V.upd={'.sv':'timestamp'};
-  Object.values(V.courses||{}).forEach(C=>{if(C)C.upd={'.sv':'timestamp'};});   // course sectors are named "Venue · Course"
+  Object.values(V.courses||{}).forEach(C=>{if(C)C.upd={'.sv':'timestamp'};});   // venue renamed: course sectors pick it up (venueName)
   const r=await navFb('venues/'+v.t+'/'+v.vid,'PUT',V);if(!r.ok){toast(navFbMsg(r,'Not allowed'),4000);return false;}
   await venueNamesSync(v.t,v.vid);return true;
 }
