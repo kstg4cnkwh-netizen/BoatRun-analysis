@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_19">
+<meta name="br-build" content="Analyser_261203_22">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -5388,7 +5388,7 @@ window.openSectorDetail=function(id,fromList){
     {const clubM=!s.club&&!s.venue&&(SECTORS_DB.find(x=>x&&!x.deleted&&x.venue&&x.id!==s.id&&clubSecSame(x,s))||SECTORS_DB.find(x=>x&&!x.deleted&&x.club&&x.id!==s.id&&clubSecSame(x,s))), eds=s.venue?[]:clubSecEditable(), canRm=s.club&&navClubByCode(s.club), adm=_venueAdmin===true;
      if(s.club||s.venue||clubM||eds.length||adm){
       h+='<div style="'+card+'padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div style="flex:1;min-width:180px;font-size:13px;color:var(--text);line-height:1.4;">'
-        +(s.venue?'<b>BoatRun venue course</b>'+(s.venueName?' \u00b7 '+_secEsc(s.venueName):'')+(s.venueArea?' \u00b7 '+_secEsc(s.venueArea):'')+'<br><span style="color:var(--muted);">An official course everyone rowing here gets. Your results are your own.</span>'
+        +(s.venue?'<b>BoatRun sector</b>'+(s.venueName?' \u00b7 '+_secEsc(s.venueName):'')+(s.venueArea?' \u00b7 '+_secEsc(s.venueArea):'')+'<br><span style="color:var(--muted);">An official sector everyone rowing here gets. Your results are your own.</span>'
           :s.club?'<b>Club sector</b> \u00b7 '+_secEsc(s.clubName||s.club)+'<br><span style="color:var(--muted);">Kept up to date by the club. Your results are your own.</span>'
           :clubM?'Same stretch as the '+(clubM.venue?'BoatRun venue':'<b>'+_secEsc(clubM.clubName||clubM.club)+'</b> club sector')+' "'+_secEsc(clubM.name)+'".'
           :'<span style="color:var(--muted);">Share this sector with a club you run, so everyone following it uses the same one.</span>')+'</div>'
@@ -5407,13 +5407,15 @@ window.openSectorDetail=function(id,fromList){
         +(plan?'':'<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">'+(!b?'No PB yet.':pace?'The phone shows metres ahead or behind a boat at even pace finishing in your PB time.':'The phone shows metres ahead or behind your actual PB row, metre by metre.')+'</div>');
       if(plan){
         const ms=tc.ms>0?tc.ms:(b?b.timeMs:0), t0=Math.round(ms/1000),hh=Math.floor(t0/3600),mm=Math.floor(t0%3600/60),ss=t0%60;
-        const opt=(n,sel,pad)=>{let o='';for(let k=0;k<n;k++)o+='<option value="'+k+'"'+(k===sel?' selected':'')+'>'+(pad?String(k).padStart(2,'0'):k)+'</option>';return o;};
-        const st='font-size:18px;font-weight:700;padding:6px 4px;border:1px solid var(--border);border-radius:8px;background:var(--s2);color:var(--text);font-family:inherit;';
+        const none=!(t0>0);   /* 3 Dec: no time yet -> grey h : mm : ss placeholders */
+        const opt=(n,sel,pad,ph)=>{let o=none?'<option value="" selected disabled hidden>'+ph+'</option>':'';for(let k=0;k<n;k++)o+='<option value="'+k+'"'+(!none&&k===sel?' selected':'')+' style="color:var(--text);">'+(pad?String(k).padStart(2,'0'):k)+'</option>';return o;};
+        const st='font-size:18px;font-weight:700;padding:6px 4px;border:1px solid var(--border);border-radius:8px;background:var(--s2);color:'+(none?'var(--muted)':'var(--text)')+';font-family:inherit;';
+        const cl='<span style="font-size:18px;font-weight:700;color:'+(none?'var(--muted)':'var(--text)')+';">:</span>';
         h+='<div style="display:flex;align-items:center;gap:10px;"><div style="display:flex;align-items:center;gap:4px;">'
-          +'<select id="_secdet_h" style="'+st+'">'+opt(6,hh,false)+'</select><span style="font-size:18px;font-weight:700;color:var(--text);">:</span>'
-          +'<select id="_secdet_m" style="'+st+'">'+opt(60,mm,true)+'</select><span style="font-size:18px;font-weight:700;color:var(--text);">:</span>'
-          +'<select id="_secdet_s" style="'+st+'">'+opt(60,ss,true)+'</select></div>'
-          +'<div style="font-size:14px;color:var(--text);">'+(tc.ms>0?fmtPaceU(sectorPace(tc.ms,s.distance))+' '+paceULabel():'Constant pace')+'</div></div>';
+          +'<select id="_secdet_h" style="'+st+'">'+opt(6,hh,false,'h')+'</select>'+cl
+          +'<select id="_secdet_m" style="'+st+'">'+opt(60,mm,true,'mm')+'</select>'+cl
+          +'<select id="_secdet_s" style="'+st+'">'+opt(60,ss,true,'ss')+'</select></div>'
+          +'<div style="font-size:14px;color:var(--text);">'+(tc.ms>0?fmtPaceU(sectorPace(tc.ms,s.distance))+' '+paceULabel():'Total time')+'</div></div>';
       } else {
         h+='<div style="font-size:14px;color:var(--text);">'+(b?fmtRecordTime(b.timeMs)+' \u00b7 '+fmtPaceU(sectorPace(b.timeMs,s.distance))+' '+paceULabel():'')+'</div>';
       }
@@ -6067,13 +6069,13 @@ function venueUseFor(pairs){
   pairs.forEach(({s,v})=>{const id='venue_'+v.vid,x=SECTORS_DB.find(q=>q.id===id&&!q.deleted);if(!x||!SECTORS_DB.some(q=>q.id===s.id&&!q.deleted))return;x.added=Date.now();r+=clubSecMoveResults(s.id,id);n++;});
   _vnOwn=_vnOwn.filter(p=>!pairs.includes(p));
   try{if(SESSIONS.length)renderSectors();}catch(e){}try{renderStartSectors();}catch(e){}
-  toast(n?('Now using '+n+' venue course'+(n===1?'':'s')+(r?' · '+r+' result'+(r===1?'':'s')+' moved':'')):'Nothing to move',4500);
+  toast(n?('Now using '+n+' BoatRun sector'+(n===1?'':'s')+(r?' · '+r+' result'+(r===1?'':'s')+' moved':'')):'Nothing to move',4500);
   vnDraw();try{vadmDraw();}catch(e){}
 }
 window.venuesUseAll=async function(){
   const p=await venueOwnMatches();
-  if(!p.length){toast('None of your sectors match a venue course');vnDraw();return;}
-  if(!confirm('Use the venue course for '+p.length+' of your sectors?\n\n'+p.map(x=>'• '+x.s.name+' → '+x.v.name).join('\n')+'\n\nYour results and PBs move across and your own copies are removed (here and on the phone).'))return;
+  if(!p.length){toast('None of your sectors match a BoatRun sector');vnDraw();return;}
+  if(!confirm('Use the BoatRun sector for '+p.length+' of your sectors?\n\n'+p.map(x=>'• '+x.s.name+' → '+x.v.name).join('\n')+'\n\nYour results and PBs move across and your own copies are removed (here and on the phone).'))return;
   venueUseFor(p);
 };
 async function vnAdd(v,cids){
@@ -6084,7 +6086,7 @@ async function vnAdd(v,cids){
   got.forEach(cid=>{const x=SECTORS_DB.find(q=>q.id==='venue_'+cid&&!q.deleted);if(x)x.added=Date.now();});   /* 3 Dec: beats an older 'deleted' in Drive */
   if(!got.length){toast('Could not load this venue');return;}
   saveSectors();try{renderStartSectors();}catch(e){}
-  toast('Added '+got.length+' course'+(got.length===1?'':'s')+' · '+v.n,4000);vnDraw();
+  toast('Added '+got.length+' BoatRun sector'+(got.length===1?'':'s')+' · '+v.n,4000);vnDraw();
   if(AnalyserDrive.isSignedIn())setTimeout(()=>runSectorScan(got.map(c=>'venue_'+c)),300);   /* 3 Dec: scans straight away; adding more queues them */
 }
 async function vnShowVenue(v,fit){
@@ -6103,7 +6105,7 @@ async function vnShowVenue(v,fit){
 async function vnMapCourse(v,cid){
   if(!_crsAMap)return;
   await vnShowVenue(v,false);
-  const x=vnCourse(v,cid);if(!x){toast('Could not load this course');return;}
+  const x=vnCourse(v,cid);if(!x){toast('Could not load this BoatRun sector');return;}
   try{_crsAMap.fitBounds(L.latLngBounds(crsAPts(x)),{padding:[30,30],maxZoom:17});}catch(e){}
 }
 window.openCourses=function(){
@@ -6136,7 +6138,7 @@ function vnDraw(fit){
   const qf=document.activeElement&&document.activeElement.id==='_vn_q';
   const sel=_vnSel&&items.find(v=>v.vid===_vnSel);
   let h='';
-  if(_vnOwn.length)h+='<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:10px;border-radius:10px;background:#fff8e1;border:1px solid #f39c12;color:#5a3a00;"><div style="flex:1;font-size:13px;"><b>'+_vnOwn.length+' of your sectors '+(_vnOwn.length===1?'is a venue course':'are venue courses')+'.</b> Use the venue course so your times line up with everyone rowing there.</div><button id="_vn_useall" style="'+B+'background:#f39c12;border:1px solid #f39c12;color:#000;">USE VENUE COURSES</button></div>';
+  if(_vnOwn.length)h+='<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:10px;border-radius:10px;background:#fff8e1;border:1px solid #f39c12;color:#5a3a00;"><div style="flex:1;font-size:13px;"><b>'+_vnOwn.length+' of your sectors '+(_vnOwn.length===1?'is a BoatRun sector':'are BoatRun sectors')+'.</b> Use the BoatRun sector so your times line up with everyone rowing there.</div><button id="_vn_useall" style="'+B+'background:#f39c12;border:1px solid #f39c12;color:#000;">USE BOATRUN SECTORS</button></div>';
   if(sel){
     /* one venue: its courses */
     h+='<button id="_vn_back" class="hbtn" style="margin-bottom:10px;">← All venues</button>'
@@ -6146,7 +6148,7 @@ function vnDraw(fit){
       h+='<div style="'+card+'"><div data-vn-cmap="'+_secEsc(c.cid)+'" style="flex:1;min-width:0;cursor:pointer;"><div style="font-weight:700;">'+_secEsc(c.n)+'</div><div style="font-size:12px;color:var(--muted);">'+vnDist(c.d)+'</div></div>'
         +'<button data-vn-cmap="'+_secEsc(c.cid)+'" style="'+B+'background:transparent;border:1px solid var(--border);color:var(--text);">MAP</button>'
         +(st==='added'?'<span style="'+B+'background:#e8f5e9;border:1px solid #27ae60;color:#1b5e20;">✓ IN MY SECTORS</span>'
-          :st==='own'?'<button data-vn-own="'+_secEsc(c.cid)+'" style="'+B+'background:#f39c12;border:1px solid #f39c12;color:#000;">USE COURSE</button>'
+          :st==='own'?'<button data-vn-own="'+_secEsc(c.cid)+'" style="'+B+'background:#f39c12;border:1px solid #f39c12;color:#000;">USE BOATRUN SECTOR</button>'
           :'<button data-vn-add="'+_secEsc(c.cid)+'" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;">ADD TO MY SECTORS</button>')+'</div>';});
     if(fresh.length>1)h+='<button id="_vn_addall" style="'+B+'background:#fc4c02;border:1px solid #fc4c02;color:#fff;padding:10px 14px;margin-top:4px;">ADD ALL '+fresh.length+' TO MY SECTORS</button>';
   }else{
@@ -6163,13 +6165,13 @@ function vnDraw(fit){
         g[area].sort((a,b)=>a.n.localeCompare(b.n)).forEach(v=>{
           const nIn=v.c.filter(c=>vnState(c.cid)==='added').length;
           h+='<div data-vn-open="'+_secEsc(v.vid)+'" style="'+card+'cursor:pointer;"><div style="flex:1;min-width:0;"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+_secEsc(v.n)+'</div>'
-            +'<div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+v.c.length+' course'+(v.c.length===1?'':'s')+' · '+v.c.map(c=>_secEsc(c.n)).join(', ')+'</div></div>'
+            +'<div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+v.c.length+' BoatRun sector'+(v.c.length===1?'':'s')+' · '+v.c.map(c=>_secEsc(c.n)).join(', ')+'</div></div>'
             +(nIn?'<span style="'+B+'background:#e8f5e9;border:1px solid #27ae60;color:#1b5e20;">'+nIn+' IN MY SECTORS</span>':'')+'<span style="font-size:18px;color:var(--muted);">›</span></div>';
         });
       });
     }
   }
-  h+='<div style="font-size:12px;color:var(--muted);margin-top:12px;line-height:1.45;">A venue is a place (e.g. SIRC) with its official courses (1000 m, 2000 m), run by BoatRun. Everyone rowing there times the same courses, so PBs, squads and Head to Heads match. Courses near your sessions are added by themselves. Club sectors come from clubs, and <b>lanes</b> are club lines — Navigation ▸ 👥 Club.<br><b>✓ IN MY SECTORS</b> = the course is in your own sector list, so your sessions are timed on it. Courses near where you row go in by themselves; REMOVE FROM MY SECTORS (on the sector) takes one out for you only.</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-top:12px;line-height:1.45;">A venue is a place (e.g. SIRC) with its official BoatRun sectors (1000 m, 2000 m). Everyone rowing there times the same BoatRun sectors, so PBs, squads and Head to Heads match. BoatRun sectors near your sessions are added by themselves. Club sectors come from clubs, and <b>lanes</b> are club lines — Navigation ▸ 👥 Club.<br><b>✓ IN MY SECTORS</b> = the BoatRun sector is in your own sector list, so your sessions are timed on it. BoatRun sectors near where you row go in by themselves; REMOVE FROM MY SECTORS (on the sector) takes one out for you only.</div>';
   body.innerHTML=h;
   const q=body.querySelector('#_vn_q');
   if(q){q.oninput=()=>{_vnQ=q.value;vnDraw(true);};if(qf){q.focus();try{q.setSelectionRange(q.value.length,q.value.length);}catch(e){}}}
@@ -6181,13 +6183,13 @@ function vnDraw(fit){
     body.querySelectorAll('[data-vn-cmap]').forEach(b=>{b.onclick=()=>vnMapCourse(sel,b.dataset.vnCmap);});
     body.querySelectorAll('[data-vn-add]').forEach(b=>{b.onclick=()=>vnAdd(sel,[b.dataset.vnAdd]);});
     body.querySelector('#_vn_addall')?.addEventListener('click',()=>vnAdd(sel,sel.c.filter(c=>vnState(c.cid)==='new').map(c=>c.cid)));
-    body.querySelectorAll('[data-vn-own]').forEach(b=>{b.onclick=()=>{const p=_vnOwn.filter(x=>x.v.vid===b.dataset.vnOwn);if(!p.length)return;if(!confirm('Use the venue course "'+p[0].v.name+'" instead of your "'+p[0].s.name+'"?\n\nYour results and PB move across and your copy is removed.'))return;venueUseFor(p);};});
+    body.querySelectorAll('[data-vn-own]').forEach(b=>{b.onclick=()=>{const p=_vnOwn.filter(x=>x.v.vid===b.dataset.vnOwn);if(!p.length)return;if(!confirm('Use the BoatRun sector "'+p[0].v.name+'" instead of your "'+p[0].s.name+'"?\n\nYour results and PB move across and your copy is removed.'))return;venueUseFor(p);};});
   }
   if(_crsAMap&&_crsAFg){
     try{
       _crsAFg.clearLayers();const all=[];
       (sel?[]:vnShown()).forEach(v=>{const p=vnStart(v);if(!p)return;all.push(p);const nIn=v.c.some(c=>vnState(c.cid)==='added');
-        L.circleMarker(p,{radius:8,color:'#fff',weight:2,fillColor:nIn?'#27ae60':'#fc4c02',fillOpacity:1}).bindTooltip(v.n+' · '+v.c.length+' course'+(v.c.length===1?'':'s')).on('click',()=>{_vnSel=v.vid;vnDraw(false);vnShowVenue(v).then(()=>vnDraw(false));}).addTo(_crsAFg);});
+        L.circleMarker(p,{radius:8,color:'#fff',weight:2,fillColor:nIn?'#27ae60':'#fc4c02',fillOpacity:1}).bindTooltip(v.n+' · '+v.c.length+' BoatRun sector'+(v.c.length===1?'':'s')).on('click',()=>{_vnSel=v.vid;vnDraw(false);vnShowVenue(v).then(()=>vnDraw(false));}).addTo(_crsAFg);});
       if(fit&&all.length){const b=L.latLngBounds(all);if(b.isValid())_crsAMap.fitBounds(b,{padding:[24,24],maxZoom:12});}
       setTimeout(()=>{try{_crsAMap.invalidateSize();}catch(e){}},80);
     }catch(e){}
@@ -6910,7 +6912,7 @@ window.navDraw=function(editId,newMode,clubCode,keep){
 let _crsMini=null,_crsMiniFg=null,_crsMiniTried=false;
 function crsCounts(){
   const items=(_vnA.items||[]).filter(v=>!v.ar&&v.c.length);
-  return {n:items.length,a:new Set(items.map(i=>i.a)).size,l:0};
+  return {k:items.reduce((n,v)=>n+v.c.length,0),n:items.length,a:new Set(items.map(i=>i.a)).size,l:0};
 }
 function crsCardHtml(){
   return '<div class="crs-card" id="sz-crs-card" title="BoatRun venues">'
@@ -6922,10 +6924,8 @@ function crsMiniDraw(){
   const badge=document.getElementById('sz-crs-badge'),go=document.getElementById('sz-crs-go'),el=document.getElementById('sz-crs-map');
   if(!badge||!go||!el)return;
   const c=crsCounts();
-  badge.innerHTML=c.n
-    ?'<b>'+c.n+'</b> venue'+(c.n===1?'':'s')+' ready to row<span>'+c.a+' area'+(c.a===1?'':'s')+'</span>'
-    :(_vnBusy?'Loading venues\u2026':'BoatRun venues<span>Official race courses and timed stretches</span>');
-  go.innerHTML='\uD83D\uDDFA\uFE0F BROWSE '+(c.n?c.n+' ':'')+'VENUES \u2192';
+  badge.style.display='none';   /* 3 Dec: just the map and the orange button */
+  go.innerHTML=_vnBusy&&!c.k?'Loading BoatRun sectors\u2026':'BROWSE '+(c.k?c.k+' ':'')+'BOATRUN SECTORS \u2192';
   try{
     if(!_crsMini||_crsMini.getContainer()!==el){
       try{_crsMini&&_crsMini.remove();}catch(e){}
@@ -6969,11 +6969,11 @@ function renderStartSectors(){
   box.style.display='';
   const pro=isPro();
   const list=pro?SECTORS_DB.filter(x=>!x.deleted).sort((a,b)=>String(a.name).localeCompare(String(b.name))):[];
-  let h='<div class="sz-lhd" style="margin-bottom:8px;">Sectors'+(pro?'<span style="display:flex;gap:6px;"><button class="hbtn" id="sz-sec-import" style="font-size:10px;">Import</button><button class="hbtn" id="sz-sec-draw" style="font-size:10px;">\u270E Draw</button></span>':'')+'</div>';
+  let h='<div class="sz-lhd" style="margin-bottom:8px;">Sectors</div>';
   h+=crsCardHtml();
-  if(pro&&list.length)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;">'+(()=>{const fl=scanFilesCached();const u=fl?list.reduce((n,x)=>n+(secUnscanned(x,fl)||0),0):null;const off=u===0;return '<button class="hbtn" id="sz-sec-scan" '+(off?'disabled ':'')+'style="font-size:10px;'+(off?'opacity:.4;cursor:default;':'')+'" title="'+(off?'Every sector has been checked against all your Drive sessions':'Look through your Drive sessions for new times and PBs on all your sectors')+'">'+(off?'All scanned \u2713':'\u27f3 Scan all for new PBs')+'</button>';})()+'</span></div>';
-  if(!pro)h+='<div class="sz-loading">Sectors and courses are part of Pro: automatic timing, live PB racing and sector history.</div>';
-  else if(!list.length)h+='<div class="sz-loading">No sectors yet. Browse venues above and ADD TO MY SECTORS, or tap \u270E Draw to draw your own on the map.</div>';
+  if(pro)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><button class="hbtn" id="sz-sec-import" style="font-size:10px;">Import</button><button class="hbtn" id="sz-sec-draw" style="font-size:10px;">\u270E Create own sector</button>'+(!list.length?'':(()=>{const fl=scanFilesCached();const u=fl?list.reduce((n,x)=>n+(secUnscanned(x,fl)||0),0):null;const off=u===0;return '<button class="hbtn" id="sz-sec-scan" '+(off?'disabled ':'')+'style="font-size:10px;'+(off?'opacity:.4;cursor:default;':'')+'" title="'+(off?'Every sector has been checked against all your Drive sessions':'Look through your Drive sessions for new times and PBs on all your sectors')+'">'+(off?'All scanned \u2713':'\u27f3 Scan all for new PBs')+'</button>';})())+'</span></div>';
+  if(!pro)h+='<div class="sz-loading">Sectors and BoatRun sectors are part of Pro: automatic timing, live PB racing and sector history.</div>';
+  else if(!list.length)h+='<div class="sz-loading">No sectors yet. Browse BoatRun sectors above and ADD TO MY SECTORS, or tap \u270E Create own sector to draw your own on the map.</div>';
   else h+='<div class="sz-panelist" style="max-height:420px;overflow-y:auto;">'+list.map(secTileHtml).join('')+'</div>';
   try{_crsMini&&_crsMini.remove();}catch(e){}_crsMini=null;
   box.innerHTML=h;
