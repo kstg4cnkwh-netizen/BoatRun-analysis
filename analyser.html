@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_06">
+<meta name="br-build" content="Analyser_261203_07">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4624,7 +4624,7 @@ function plotCursorOff(map){if(map&&map._plotCur){map._plotCur.off();map._plotCu
 /* 2 Dec: opts (venue courses) = {edit:{id,name,origin,ref}, title, saveLabel, center:[lat,lon], onSave(s,name,dirty)} - saves through onSave, not to your sectors */
 window.drawSector=function(editId,opts){
   opts=opts||null;
-  if(!opts&&!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
+  if(!(opts&&opts.onSave)&&!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
   if(_sectorCreate)cancelSectorCreate();
   const edit=opts&&opts.edit?opts.edit:(typeof editId==='string'?SECTORS_DB.find(x=>x.id===editId&&!x.deleted):null);
   document.getElementById('_secdraw_modal')?.remove();
@@ -4637,7 +4637,7 @@ window.drawSector=function(editId,opts){
     +'<div style="font-size:10px;color:var(--muted);margin-bottom:8px;">'+(edit?'Drag any point, including S and F. Tap a turn point to delete it. Long-press the line to add a turn point. Tap the map to extend the finish.':'Tap the start, then tap along the course to the finish. Follow the bends so the line stays within '+SECTOR_CORRIDOR_M+' m of where you row. Drag a point to move it, tap a turn point to delete it, long-press the line to add one.')+'</div>'
     +'<div id="_secdraw_map" style="flex:1;min-height:300px;border-radius:10px;overflow:hidden;background:#030d1e;margin-bottom:8px;"></div>'
     +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><button class="hbtn" id="_secdraw_undo" style="font-size:11px;">↶ Undo</button><button class="hbtn" id="_secdraw_clear" style="font-size:11px;">Clear</button>'
-    +'<input type="text" id="_secdraw_name" class="brsearch" placeholder="'+(opts?'Course name (e.g. 2000 m)':'Sector name')+'" style="flex:1;min-width:140px;box-sizing:border-box;" value="'+(edit?_secEsc(edit.name):'')+'">'
+    +'<input type="text" id="_secdraw_name" class="brsearch" placeholder="'+(opts&&opts.onSave?'Course name (e.g. 2000 m)':'Sector name')+'" style="flex:1;min-width:140px;box-sizing:border-box;" value="'+(edit?_secEsc(edit.name):(opts&&opts.name?_secEsc(opts.name):''))+'">'
     +'<button class="dzbtn dzbtn-pri" id="_secdraw_save">'+_secEsc((opts&&opts.saveLabel)||'Save sector')+'</button></div>';
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
@@ -4656,6 +4656,7 @@ window.drawSector=function(editId,opts){
     const o=edit.origin;
     _secSimplify(edit.ref.map(p=>[p[0],p[1]]),2).forEach(p=>pts.push(sectorLatLon(p[0],p[1],o)));
   }
+  else if(opts&&Array.isArray(opts.pts))opts.pts.forEach(p=>pts.push([+p[0],+p[1]]));   /* 3 Dec: start from a lane's points */
   const hist=[];
   const snap=()=>{hist.push(pts.map(p=>p.slice()));if(hist.length>100)hist.shift();};
   let dirty=false;
@@ -4715,7 +4716,7 @@ window.drawSector=function(editId,opts){
   mc.addEventListener('pointercancel',_lpCancel);
   mc.addEventListener('contextmenu',ev=>ev.preventDefault());
   map.on('click',e=>{if(Date.now()<_noClickUntil)return;snap();pts.push([e.latlng.lat,e.latlng.lng]);dirty=true;redraw();});
-  if(edit&&pts.length>1)map.fitBounds(L.latLngBounds(pts),{padding:[40,40]});
+  if(pts.length>1)map.fitBounds(L.latLngBounds(pts),{padding:[40,40]});
   else{
     /* New sector: start at your location. Until it arrives (or if it is
        refused) show the session track, saved sectors, or Australia. */
@@ -4768,7 +4769,7 @@ window.drawSector=function(editId,opts){
   document.getElementById('_secdraw_save').onclick=save;
   document.getElementById('_secdraw_name').addEventListener('keydown',e=>{if(e.key==='Enter')save();});
   redraw();
-  setTimeout(()=>{try{map.invalidateSize();if(edit&&pts.length>1)map.fitBounds(L.latLngBounds(pts),{padding:[40,40]});}catch{}},150);
+  setTimeout(()=>{try{map.invalidateSize();if(pts.length>1)map.fitBounds(L.latLngBounds(pts),{padding:[40,40]});}catch{}},150);
 };
 /* Sector tile: same layout as the Metrics sector list (no pre-arm), plus rate. */
 function secTileHtml(x){
@@ -6134,6 +6135,9 @@ function vadmCourseSources(v){
   const out=[];
   SECTORS_DB.forEach(s=>{if(!s||s.deleted||s.venue||!s.origin||!Array.isArray(s.ref)||s.ref.length<2)return;const p=vadmStartOf(s);if(!p||vadmKm(o,p)>25||same(s))return;out.push({k:'s:'+s.id,label:s.name+' · '+Math.round(+s.distance||0)+' m'+(s.club?' · club sector':' · my sector'),s,kind:s.club?'club':'mine'});});
   (_crsA.items||[]).forEach(it=>{const s=it.sec,p=vadmStartOf(s),cid=vadmCourseId(s);if(!p||vadmKm(o,p)>25||same(s)||v.c.some(c=>c.cid===cid))return;out.push({k:'f:'+cid,label:s.name+' · '+Math.round(+s.distance||0)+' m · old courses file',s,kind:'file',cid});});
+  /* 3 Dec: lanes (yours, your clubs', the old file's) - start = first point, finish = last */
+  const lanes=navLive().map(l=>({l,from:'my lane'})).concat(...navClubsLive().filter(c=>!c.gone).map(c=>navClubLines(c).map(l=>({l,from:c.name+' lane'})))).concat((_crsA.lines||[]).map(z=>({l:z.line,from:'old file lane'})));
+  lanes.forEach(({l,from},i)=>{if(navMode(l)==='hazard')return;const p=navCleanPts(l);if(p.length<2||vadmKm(o,p[0])>25)return;let s=null;try{const tr=_secDrawTrace(p);s=buildSectorFromTrace(tr,0,tr.length-1,String(l.name||'Lane'));}catch(e){}if(!s||same(s))return;out.push({k:'l:'+i+':'+(l.id||''),label:(l.name||'Lane')+' · '+s.distance+' m · '+from,s,kind:'lane'});});
   _vnA.items.filter(x=>x.flat).forEach(x=>{const p=vnStart(x),c=vnCourse(x,x.vid);if(!p||!c||vadmKm(o,p)>25||same(c))return;out.push({k:'o:'+x.vid,label:x.n+' · '+x.c[0].d+' m · loose old venue',s:c,kind:'loose',flat:x});});
   return out;
 }
@@ -6622,6 +6626,7 @@ window.navDraw=function(editId,newMode,clubCode,keep){
     +'<div id="_navdraw_map" style="flex:1;min-height:300px;border-radius:10px;overflow:hidden;background:#030d1e;margin-bottom:8px;"></div>'
     +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><button class="hbtn" id="_navdraw_undo" style="font-size:11px;">↶ Undo</button><button class="hbtn" id="_navdraw_clear" style="font-size:11px;">Clear</button>'
     +'<button class="hbtn" id="_navdraw_rev" style="font-size:11px;">⇄ Reverse</button>'
+    +'<button class="hbtn" id="_navdraw_sec" style="font-size:11px;" title="Copy this line as a new timed sector (start = first point, finish = last point). The line stays as it is.">⏱ Copy as sector</button>'
     +'<button class="hbtn" id="_navdraw_warn" style="font-size:11px;" title="Whether rowers are warned about this hazard by default. Each rower can still change it on their phone."></button>'
     +'<button class="hbtn" id="_navdraw_hide" style="font-size:11px;" title="Whether this line shows on rowers\u2019 phones by default. Each rower can still show or hide it."></button>'
     +((typeof leafletMap!=='undefined'&&leafletMap&&typeof mapBaseLine!=='undefined'&&mapBaseLine)?'<button class="hbtn" id="_navdraw_trk" style="font-size:11px;">From session track</button>':'')
@@ -6662,7 +6667,7 @@ window.navDraw=function(editId,newMode,clubCode,keep){
     document.getElementById('_navdraw_title').textContent=(edit?'Edit ':'Draw ')+NAV_LBL[mode].toLowerCase()+(club0?' \u00b7 club '+(club0.name||club0.code):'');
     document.getElementById('_navdraw_help').textContent=help[mode]+' Drag a point to move it, tap a point to delete it, long-press the line to add one.';
     panel.querySelectorAll('[data-nd-mode]').forEach(b=>{const on=b.dataset.ndMode===mode,c=navColor({mode:b.dataset.ndMode});b.style.background=on?c:'#000';b.style.color=on?(b.dataset.ndMode==='divider'?'#fff':'#000'):c;b.style.borderColor=c;});
-    const rv=document.getElementById('_navdraw_rev');if(rv)rv.style.display=mode==='lane'?'':'none';
+    const rv=document.getElementById('_navdraw_rev');if(rv)rv.style.display=mode==='lane'?'':'none';const sb=document.getElementById('_navdraw_sec');if(sb)sb.style.display=mode==='hazard'?'none':'';
     const wv=document.getElementById('_navdraw_warn');
     const hv=document.getElementById('_navdraw_hide');
     if(hv){hv.style.display=mode==='hazard'?'none':'';hv.textContent=ndHidden?'Hidden by default':'\u{1F441} Shown by default';hv.style.background=ndHidden?'':navColor({mode});hv.style.color=ndHidden?'':(mode==='divider'?'#fff':'#000');hv.style.borderColor=ndHidden?'':navColor({mode});}
@@ -6755,6 +6760,14 @@ window.navDraw=function(editId,newMode,clubCode,keep){
   document.getElementById('_navdraw_warn').onclick=()=>{hzWarn=!hzWarn;updHead();};
   document.getElementById('_navdraw_hide').onclick=()=>{ndHidden=!ndHidden;updHead();};
   document.getElementById('_navdraw_rev').onclick=()=>{if(pts.length<2)return;snap();pts.reverse();redraw();};
+  /* 3 Dec: copy the line as a sector - opens the sector editor with its points, so start and finish can be trimmed */
+  document.getElementById('_navdraw_sec').onclick=()=>{
+    if(pts.length<2){toast('The line needs at least 2 points');return;}
+    if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
+    const nm=(document.getElementById('_navdraw_name')||{}).value||(edit&&edit.name)||'Lane';
+    const p=pts.map(q=>q.slice());close();
+    window.drawSector(null,{pts:p,name:nm,title:'New sector from "'+nm+'" · start = first point, finish = last'});
+  };
   const trk=document.getElementById('_navdraw_trk');
   if(trk)trk.onclick=()=>{
     /* Longest run of the session track inside the current view, simplified to 3 m. */
