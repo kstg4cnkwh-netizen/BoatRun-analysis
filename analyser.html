@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_28">
+<meta name="br-build" content="Analyser_261204_01">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15057,7 +15057,7 @@ window.openAthleteCompare=function(fromHome){
     +'<div id="_ac_legend" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:260px;overflow-y:auto;"></div></div>'
     +'<div class="ac-step"><div class="ac-step-hd"><span class="ac-num">2</span>Pick the stretch'
     +'<select id="_ac_secsel" title="Use a saved sector" style="font-size:12px;max-width:260px;padding:4px 6px;border-radius:6px;"></select>'
-    +'<span class="ac-hint" style="margin:0;">or tap a start and a finish on the map</span>'
+    +'<span class="ac-hint" style="margin:0;">or drag across the pace charts below, or tap a start and a finish on the map</span>'
     +'<span id="_ac_msg" style="font-size:12px;font-weight:700;color:#ff2fd0;"></span>'
     +'<button class="hbtn" id="_ac_reset" style="margin-left:auto;font-size:11px;">Clear stretch</button></div></div>'
     +'<div id="_ac_map" style="flex:1 1 42%;min-height:200px;border-radius:10px;overflow:hidden;background:#030d1e;"></div>'
@@ -15097,8 +15097,9 @@ function acSync(fit){
     const x={i,s,tr,col:SECTOR_CMP_COLORS[c.nCol++%SECTOR_CMP_COLORS.length],name:acName(s),on:true,pick:null};
     x.line=L.polyline(tr.map(p=>[p.lat,p.lon]),{color:x.col,weight:3,opacity:.85}).addTo(c.map);
     c.S.push(x);added++;
-    if(c.sec){x.hits=scanTraceForSector(c.sec,x.tr)||[];acSetHit(x);}
+    if(c.sec&&!c.shMode){x.hits=scanTraceForSector(c.sec,x.tr)||[];acSetHit(x);}
   });
+  if(added||c.S.length!==(c._shN||0)){c._shN=c.S.length;c.sh=null;if(c.shMode)acReset();}
   if((fit||added)&&c.S.length&&!c.sec){try{c.map.fitBounds(L.featureGroup(c.S.filter(x=>x.on).map(x=>x.line)).getBounds(),{padding:[24,24]});}catch(e){}}
   acStyleLines();acLegend();acRenderRes();acSecOptions();
 }
@@ -15323,7 +15324,7 @@ function acReset(){
   if(!_ac)return;
   _ac.marks.forEach(m=>{try{_ac.map.removeLayer(m);}catch(e){}});_ac.marks=[];
   _ac.S.forEach(x=>{acCutRemove(x);x.units=[];x.hits=null;x.h=null;x.picks=null;});
-  _ac.sel=[];_ac.sec=null;_ac.hoverD=null;
+  _ac.sel=[];_ac.sec=null;_ac.hoverD=null;_ac.shMode=false;
   if(_ac.refLine){try{_ac.map.removeLayer(_ac.refLine);}catch(e){}_ac.refLine=null;}
   if(_ac.secId){_ac.secId=null;const el=document.getElementById('_ac_secsel');if(el)el.value='';}
   acStyleLines();acMsg();acRenderRes();
@@ -15372,6 +15373,281 @@ function acRun(){
 /* 20 Nov: a session can go through the stretch more than once (repeats). Each
    pass picked becomes its own line in the table, chart and play-through
    ("units"). x.picks = pass indexes shown; default the fastest one. */
+/* 4 Dec: Head to Head without a sector. Finds the water that several sessions rowed the
+   same way, lays every track onto one centreline (distance along it, so lane 1 and lane 8
+   line up), and splits each session into passes along it.
+   sessions: [{key, gps:[{t,lat,lon}], strokes:[{t,rate}]}]
+   opts: {W: half-width of the corridor in m, sectors: [{id,name,a:[lat,lon],b:[lat,lon]}]} */
+function brShFind(sessions, opts) {
+  opts = opts || {};
+  const W = opts.W || 110, BIN = 10;
+  const ses = sessions.filter(x => x && x.gps && x.gps.length > 20);
+  if (ses.length < 2) return null;
+  let la = 0, lo = 0, n = 0; ses.forEach(x => { const g = x.gps; for (let i = 0; i < g.length; i += 20) { la += g[i].lat; lo += g[i].lon; n++; } });
+  const lat0 = la / n, lon0 = lo / n, kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540;
+  const XY = (lat, lon) => [(lon - lon0) * kx, (lat - lat0) * ky];
+  const LL = (x, y) => [lat0 + y / ky, lon0 + x / kx];
+  /* each session in metres, with a heading where the boat is moving */
+  ses.forEach(x => {
+    const g = x.gps, P = g.map(p => XY(p.lat, p.lon));
+    x._p = g.map((p, i) => {
+      const a = P[Math.max(0, i - 2)], b = P[Math.min(P.length - 1, i + 2)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+      return { t: p.t, x: P[i][0], y: P[i][1], hx: L > 4 ? dx / L : 0, hy: L > 4 ? dy / L : 0, mv: L > 4 };
+    });
+  });
+  /* candidate centrelines: the straight-ish runs of a session's track, every 10 m, smoothed */
+  const runsOf = x => {
+    const p = x._p, R = []; let acc = 0;
+    for (let i = 0; i < p.length; i++) { if (!R.length) { R.push([p[i].x, p[i].y]); continue; } const q = R[R.length - 1], d = Math.hypot(p[i].x - q[0], p[i].y - q[1]); if (d > 300) { R.push(null); R.push([p[i].x, p[i].y]); continue; } if (d >= 10) R.push([p[i].x, p[i].y]); }
+    const out = []; let cur = [];
+    const flush = () => { if (cur.length * 10 >= 300) out.push(cur); cur = []; };
+    for (let i = 0; i < R.length; i++) { if (!R[i]) { flush(); continue; } cur.push(R[i]); }
+    flush();
+    const res = [];
+    out.forEach(r => {
+      const ang = i => { const a = r[Math.max(0, i - 3)], b = r[Math.min(r.length - 1, i + 3)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+      let s = 0;
+      /* a turn: the heading 60 m or 200 m back differs by more than 100 degrees */
+      for (let i = 6; i < r.length; i++) {
+        const tv = j => { let d = Math.abs(ang(i) - ang(j)); return d > Math.PI ? 2 * Math.PI - d : d; };
+        const back = tv(i - 6) > 1.75 ? 3 : (i - 20 >= s && tv(i - 20) > 1.75) ? 10 : 0;
+        if (back) { const cut = i - back; if ((cut - s) * 10 >= 300) res.push(r.slice(s, cut)); s = i; i += 6; }
+      }
+      if ((r.length - s) * 10 >= 300) res.push(r.slice(s));
+    });
+    return res;
+  };
+  const mkCL = r => {
+    const sm = r.map((_, i) => { let x = 0, y = 0, c = 0; for (let j = Math.max(0, i - 3); j <= Math.min(r.length - 1, i + 3); j++) { x += r[j][0]; y += r[j][1]; c++; } return [x / c, y / c]; });
+    const pts = []; let s = 0;
+    sm.forEach((q, i) => { if (i) s += Math.hypot(q[0] - sm[i - 1][0], q[1] - sm[i - 1][1]); pts.push({ x: q[0], y: q[1], s }); });
+    const C = 150, grid = new Map();
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const x0 = Math.floor(Math.min(a.x, b.x) / C), x1 = Math.floor(Math.max(a.x, b.x) / C), y0 = Math.floor(Math.min(a.y, b.y) / C), y1 = Math.floor(Math.max(a.y, b.y) / C);
+      for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) { const k = gx + ',' + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }
+    }
+    return { pts, len: s, grid, C };
+  };
+  const proj = (cl, x, y) => {
+    const C = cl.C, gx = Math.floor(x / C), gy = Math.floor(y / C), seen = new Set(); let best = null;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const L = cl.grid.get((gx + i) + ',' + (gy + j)); if (!L) continue;
+      for (const k of L) {
+        if (seen.has(k)) continue; seen.add(k);
+        const a = cl.pts[k], b = cl.pts[k + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+        let u = ((x - a.x) * dx + (y - a.y) * dy) / l2; u = Math.max(0, Math.min(1, u));
+        const px = a.x + u * dx, py = a.y + u * dy, d = Math.hypot(x - px, y - py);
+        if (d <= W && (!best || d < best.d)) { const l = Math.sqrt(l2); best = { d, s: a.s + u * (b.s - a.s), tx: dx / l, ty: dy / l }; }
+      }
+    }
+    return best;
+  };
+  /* passes of one session along a centreline: going the same way, inside the corridor */
+  const passesOf = (cl, x, step) => {
+    const p = x._p, out = []; let cur = null;
+    const close = () => { if (cur && cur.s1 - cur.s0 >= 200) out.push(cur); cur = null; };
+    for (let i = 0; i < p.length; i += step) {
+      const q = p[i], pr = proj(cl, q.x, q.y);
+      const fwd = pr && q.mv && (q.hx * pr.tx + q.hy * pr.ty) > 0.5;
+      if (pr && fwd) {
+        if (cur && (pr.s < cur.last - 30 || pr.s - cur.last > 200 || q.t - cur.lt > 30000)) close();
+        if (!cur) cur = { pts: [], s0: pr.s, s1: pr.s, last: pr.s, lt: q.t };
+        cur.pts.push([q.t, pr.s]); cur.last = pr.s; cur.lt = q.t; if (pr.s < cur.s0) cur.s0 = pr.s; if (pr.s > cur.s1) cur.s1 = pr.s;
+      } else if (pr && !q.mv && cur && q.t - cur.lt < 30000) { /* stopped on the line: carry on */ }
+      else if (cur && q.t - cur.lt > 20000) close();
+    }
+    close();
+    return out;
+  };
+  const score = (cl, step) => {
+    const nb = Math.ceil(cl.len / BIN) + 1, cnt = new Int16Array(nb), all = [];
+    ses.forEach((x, si) => {
+      const ps = passesOf(cl, x, step), cov = new Uint8Array(nb);
+      ps.forEach(p => { for (let b = Math.max(0, Math.floor(p.s0 / BIN)); b <= Math.min(nb - 1, Math.floor(p.s1 / BIN)); b++) cov[b] = 1; });
+      for (let b = 0; b < nb; b++) cnt[b] += cov[b];
+      all.push(ps);
+    });
+    let m = 0; for (let b = 0; b < nb; b++) if (cnt[b] > m) m = cnt[b];
+    if (m < 2) return null;
+    const block = th => { let bA = -1, bB = -1, s = -1; for (let b = 0; b <= nb; b++) { if (b < nb && cnt[b] >= th) { if (s < 0) s = b; } else if (s >= 0) { if (b - s > bB - bA) { bA = s; bB = b; } s = -1; } } return [bA, bB]; };
+    const [rA, rB] = block(2), [mA, mB] = block(m);
+    return { m, sc: m * 1e7 + (mB - mA) * BIN + (rB - rA), lo: rA * BIN, hi: rB * BIN, bestA: mA * BIN, bestB: mB * BIN, all, cnt };
+  };
+  let best = null;
+  for (let r = 0; r < Math.min(2, ses.length); r++) {
+    runsOf(ses[r]).slice(0, 14).forEach(run => { const cl = mkCL(run), s = score(cl, 4); if (s && (!best || s.sc > best.s.sc)) best = { cl, s }; });
+  }
+  if (!best) return null;
+  const cl = best.cl, S = score(cl, 1);
+  if (!S) return null;
+  const pieces = [];
+  S.all.forEach((ps, si) => {
+    let n = 0;
+    ps.forEach(p => {
+      if (Math.min(p.s1, S.hi) - Math.max(p.s0, S.lo) < 100) return;
+      /* time at a distance: first time the boat reaches it */
+      const T = []; let mx = -1e9; p.pts.forEach(q => { if (q[1] > mx) { mx = q[1]; T.push(q); } });
+      pieces.push({ key: ses[si].key, si, n: ++n, s0: p.s0, s1: p.s1, T, strokes: ses[si].strokes || [] });
+    });
+  });
+  const secs = [];
+  (opts.sectors || []).forEach(z => {
+    if (!z || !z.a || !z.b) return;
+    const A = XY(z.a[0], z.a[1]), B = XY(z.b[0], z.b[1]), pa = proj(cl, A[0], A[1]), pb = proj(cl, B[0], B[1]);
+    if (!pa || !pb || pb.s - pa.s < 50) return;
+    if (Math.min(pb.s, S.hi) - Math.max(pa.s, S.lo) < 50) return;
+    secs.push({ id: z.id, name: z.name, a: pa.s, b: pb.s, len: z.len || Math.round(pb.s - pa.s) });
+  });
+  secs.sort((p, q) => (p.b - p.a) - (q.b - q.a));
+  return { lat0, lon0, LL, XY, cl: cl.pts.map(q => { const l = LL(q.x, q.y); return { lat: l[0], lon: l[1], s: q.s }; }), len: cl.len, lo: S.lo, hi: S.hi, bestA: S.bestA, bestB: S.bestB, m: S.m, n: ses.length, cnt: Array.from(S.cnt), bin: BIN, pieces, secs };
+}
+/* time (ms) a piece reaches distance s along the centreline, or null if it doesn't */
+function brShT(pc, s) {
+  const T = pc.T; if (!T.length || s < T[0][1] - 3 || s > T[T.length - 1][1] + 3) return null;
+  if (s <= T[0][1]) return T[0][0]; if (s >= T[T.length - 1][1]) return T[T.length - 1][0];
+  let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m][1] < s) lo = m; else hi = m; }
+  const a = T[lo], b = T[hi], f = (s - a[1]) / ((b[1] - a[1]) || 1); return a[0] + f * (b[0] - a[0]);
+}
+/* time, pace (s per 500 m) and average rate between a and b, or null if the piece doesn't cover it */
+function brShStats(pc, a, b) {
+  const t0 = brShT(pc, a), t1 = brShT(pc, b); if (t0 == null || t1 == null || t1 <= t0) return null;
+  const tm = (t1 - t0) / 1000; let r = 0, c = 0;
+  (pc.strokes || []).forEach(s => { if (s.t >= t0 && s.t <= t1 && s.rate > 5 && s.rate < 70) { r += s.rate; c++; } });
+  return { t0, t1, time: tm, dist: b - a, pace: tm / ((b - a) / 500), rate: c ? r / c : null };
+}
+/* pace along the piece every 20 m, for the stacked charts: [[s, pace]] */
+function brShPace(pc, lo, hi) {
+  const out = [], a = Math.max(lo, pc.s0), b = Math.min(hi, pc.s1);
+  for (let s = a; s <= b; s += 20) { const t0 = brShT(pc, Math.max(pc.s0, s - 40)), t1 = brShT(pc, Math.min(pc.s1, s + 40)); if (t0 == null || t1 == null || t1 <= t0) continue; const d = Math.min(pc.s1, s + 40) - Math.max(pc.s0, s - 40); const p = (t1 - t0) / 1000 / (d / 500); if (p > 60 && p < 400) out.push([s, p]); }
+  return out;
+}
+
+/* ── 4 Dec: Head to Head without a sector ─────────────────────────────────────
+   As soon as 2+ sessions are open, the water they rowed the same way is found (brShFind),
+   highlighted on the map, and every pass along it is a stacked pace chart. Drag across
+   the charts or tap a sector to pick the stretch: each pass is cut there (the start and
+   finish are lines across the whole course, so lane 1 and lane 8 both count) and the
+   table, chart and play-through below work as before. */
+function acShKey(){return _ac.S.filter(x=>x.on).map(x=>acKey(x.s)).join(',');}
+function acShEnsure(){
+  const c=_ac;if(!c)return false;
+  const on=c.S.filter(x=>x.on);
+  if(on.length<2){c.sh=null;return false;}
+  const key=acShKey();if(c.sh&&c.sh.key===key)return false;
+  if(c._shBusy)return true;
+  c._shBusy=true;
+  const el=document.getElementById('_ac_res');if(el)el.innerHTML='<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Finding the water these sessions rowed…</div>';
+  setTimeout(()=>{
+    c._shBusy=false;if(_ac!==c)return;
+    const ses=on.map((x,k)=>({key:String(c.S.indexOf(x)),gps:x.tr.map(p=>({t:p.t,lat:p.lat,lon:p.lon})),strokes:((x.s.d&&x.s.d.strokes)||[]).filter(z=>z&&z.ms!=null).map(z=>({t:z.ms,rate:z.rate}))}));
+    const secs=(typeof SECTORS_DB!=='undefined'?SECTORS_DB:[]).filter(z=>z&&!z.deleted&&Array.isArray(z.ref)&&z.ref.length>1&&z.origin).map(z=>{const a=z.ref[0],b=z.ref[z.ref.length-1];return {id:z.id,name:z.name,a:sectorLatLon(a[0],a[1],z.origin),b:sectorLatLon(b[0],b[1],z.origin),len:z.distance};});
+    let res=null;try{res=brShFind(ses,{W:110,sectors:secs});}catch(e){console.warn(e);}
+    if(res)res.pieces.forEach(pc=>{pc.pace=brShPace(pc,res.lo,res.hi);pc.x=c.S[+pc.key];});
+    c.sh={key,res};
+    if(res&&(!c.sec||c.shMode)){const z=res.secs[0];acShApply(z?z.a:res.bestA,z?z.b:res.bestB);}
+    else acRenderRes();
+  },30);
+  return true;
+}
+/* cut every pass at a and b (metres along the shared water) */
+function acShApply(a,b){
+  const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
+  acReset();
+  c.shMode=true;c.shA=a;c.shB=b;
+  const z=R.secs.find(q=>Math.abs(q.a-a)<3&&Math.abs(q.b-b)<3),L=z&&z.len?Math.round(z.len):Math.round(b-a);
+  let ref=null,n=0;
+  c.S.forEach(x=>{x.hits=[];x.picks=[];});
+  R.pieces.forEach(pc=>{
+    pc.hj=null;const st=brShStats(pc,a,b),x=pc.x;if(!st||!x||!x.on)return;
+    const T=[[0,0]];pc.T.forEach(q=>{if(q[0]>st.t0&&q[0]<st.t1)T.push([(q[0]-st.t0)/1000,(q[1]-a)*L/(b-a)]);});T.push([(st.t1-st.t0)/1000,L]);
+    pc.hj=x.hits.length;x.hits.push({startT:st.t0,endT:st.t1,timeMs:st.t1-st.t0,trace:T});
+    if(n<8){x.picks.push(pc.hj);n++;}
+    if(!ref)ref={x,st};
+  });
+  let sec=null;
+  if(ref){const tr=ref.x.tr;let ia=tr.findIndex(p=>p.t>=ref.st.t0),ib=-1;for(let i=tr.length-1;i>=0;i--)if(tr[i].t<=ref.st.t1){ib=i;break;}if(ia>=0&&ib>ia)sec=buildSectorFromTrace(tr,ia,ib,'Compare');}
+  c.sec=Object.assign(sec||{id:'shared',ref:null},{name:z?z.name:'Selected stretch',distance:L});
+  c.S.forEach(x=>{if(x.hits.length){if(!x.picks.length)x.picks=[0];acSetHit(x);}else{acCutRemove(x);x.units=[];x.h=null;}});
+  acStyleLines();acMsg();acRenderRes();
+}
+function acShMap(){
+  const c=_ac;if(!c)return;(c.shL||[]).forEach(l=>{try{c.map.removeLayer(l);}catch(e){}});c.shL=[];
+  const R=c.sh&&c.sh.res;if(!R)return;
+  const seg=(s0,s1)=>R.cl.filter(q=>q.s>=s0-5&&q.s<=s1+5).map(q=>[q.lat,q.lon]);
+  const add=(pts,o)=>{if(pts.length>1)c.shL.push(L.polyline(pts,Object.assign({interactive:false,lineCap:'butt'},o)).addTo(c.map));};
+  add(seg(R.lo,R.hi),{color:'#ffffff',weight:28,opacity:.13});
+  R.secs.forEach(z=>add(seg(z.a,z.b),{color:'#ff7a2f',weight:20,opacity:.28}));
+  if(c.shMode)add(seg(c.shA,c.shB),{color:'#1e88e5',weight:30,opacity:.38});
+}
+function acShHtml(){
+  const c=_ac,sh=c&&c.sh;if(!sh)return '';
+  const R=sh.res;
+  if(!R)return '<div style="font-size:12px;color:#ffb020;padding:6px 2px;">These sessions didn’t row the same water in the same direction – pick a sector or tap a start and finish on the map.</div>';
+  const fc=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
+  const near=(x,y)=>c.shMode&&Math.abs(c.shA-x)<3&&Math.abs(c.shB-y)<3;
+  const chip=(on,t,a)=>'<button class="hbtn" '+a+' style="font-size:12px;font-weight:700;'+(on?'border:2px solid #ff7a2f;background:rgba(255,122,47,.18);':'')+'">'+t+'</button>';
+  let chips=R.secs.map((z,i)=>chip(near(z.a,z.b),_secEsc(z.name||'Sector'),'data-shsec="'+i+'"')).join('');
+  chips+=chip(near(R.lo,R.hi),'All '+(R.hi-R.lo>=1000?((R.hi-R.lo)/1000).toFixed(1)+' km':Math.round(R.hi-R.lo)+' m'),'data-shall="1"');
+  if(R.m<R.n&&R.bestB-R.bestA>100)chips+=chip(near(R.bestA,R.bestB),'Where all '+R.m+' rowed','data-shbest="1"');
+  const A=c.shMode?c.shA:null,B=c.shMode?c.shB:null;
+  const sts=R.pieces.map(pc=>A!=null?brShStats(pc,A,B):null);
+  const picked=pc=>pc.hj!=null&&pc.x&&(pc.x.picks||[]).includes(pc.hj);
+  const pt=R.pieces.map((pc,i)=>picked(pc)&&sts[i]?sts[i].time:null).filter(v=>v!=null),best=pt.length?Math.min(...pt):null;
+  const multi=k=>R.pieces.filter(q=>q.key===k).length>1;
+  const rows=R.pieces.map((pc,i)=>{
+    const x=pc.x,st=sts[i],on=picked(pc),col=on?((x.pcol&&x.pcol[pc.hj])||x.col):'#6E7896';
+    const stat=st?'<b style="font-size:14px;">'+fc(st.time)+'</b> '+(on&&best!=null?(st.time===best?'<span style="color:#2ee06a;font-weight:800;font-size:10px;">BEST</span>':'<span style="color:var(--muted);font-size:11px;">+'+(st.time-best).toFixed(1)+'</span>'):'')+'<span style="color:var(--muted);font-size:11px;margin-left:8px;">'+fc(st.pace)+' /500 · '+(st.rate?st.rate.toFixed(1)+' spm':'-- spm')+'</span>'
+      :'<span style="color:var(--muted);font-size:11px;">'+(A==null?'':'Didn’t row all of it')+'</span>';
+    return '<div style="display:flex;align-items:center;gap:10px;margin-top:5px;'+(st||A==null?'':'opacity:.55;')+'">'
+      +'<button type="button" data-shpick="'+i+'" style="width:190px;flex:none;display:flex;align-items:center;gap:8px;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;font:inherit;"><span style="width:12px;height:12px;border-radius:6px;flex:none;box-sizing:border-box;'+(on?'background:'+col:'border:2px solid #6E7896')+';"></span><span style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_secEsc((x?x.name:'')+(multi(pc.key)?' · pass '+pc.n:''))+'</span></button>'
+      +'<canvas data-shstrip="'+i+'" style="flex:1;min-width:0;height:30px;border-radius:5px;touch-action:none;cursor:ew-resize;"></canvas>'
+      +'<button type="button" data-shpick="'+i+'" style="width:240px;flex:none;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;font:inherit;">'+stat+'</button></div>';
+  }).join('');
+  return '<div style="padding:8px 10px;border-radius:10px;background:var(--s2);margin-bottom:10px;">'
+    +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:12px;font-weight:800;">SHARED WATER</span><span style="font-size:11px;color:var(--muted);">'+R.n+' sessions · '+R.pieces.length+' passes · '+(R.hi-R.lo>=1000?((R.hi-R.lo)/1000).toFixed(1)+' km':Math.round(R.hi-R.lo)+' m')+' · drag across the charts to pick a stretch</span><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">'+chips+'</span></div>'
+    +'<div id="_ac_shsel" style="font-size:12px;font-weight:700;margin-top:6px;color:#7fb8ff;">'+acShSelTxt()+'</div>'
+    +rows
+    +'<div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px;"><span><span style="display:inline-block;width:12px;height:9px;background:rgba(255,122,47,.45);vertical-align:middle;margin-right:4px;"></span>Sector</span><span><span style="display:inline-block;width:12px;height:9px;background:rgba(30,136,229,.5);vertical-align:middle;margin-right:4px;"></span>Chosen stretch</span><span>Higher = faster · tap a row to add or remove it</span></div></div>';
+}
+function acShSelTxt(){const c=_ac,R=c.sh&&c.sh.res;if(!R||!c.shMode)return 'No stretch picked';const z=R.secs.find(q=>Math.abs(q.a-c.shA)<3&&Math.abs(q.b-c.shB)<3);return (z&&z.len?Math.round(z.len):Math.round(c.shB-c.shA))+' m'+(z?' · '+_secEsc(z.name||'Sector'):' · '+Math.round(c.shA-R.lo)+' to '+Math.round(c.shB-R.lo)+' m along');}
+function acShWire(el){
+  const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
+  el.querySelectorAll('[data-shsec]').forEach(b=>b.onclick=()=>{const z=R.secs[+b.dataset.shsec];acShApply(z.a,z.b);});
+  el.querySelectorAll('[data-shall]').forEach(b=>b.onclick=()=>acShApply(R.lo,R.hi));
+  el.querySelectorAll('[data-shbest]').forEach(b=>b.onclick=()=>acShApply(R.bestA,R.bestB));
+  el.querySelectorAll('[data-shpick]').forEach(b=>b.onclick=()=>{
+    const pc=R.pieces[+b.dataset.shpick],x=pc.x;if(!c.shMode||pc.hj==null||!x){toast('That pass didn’t row all of the stretch');return;}
+    if(x.picks.includes(pc.hj)){if(x.picks.length===1){toast('Keep at least one pass - untick the session to hide it');return;}x.picks=x.picks.filter(v=>v!==pc.hj);}else x.picks=x.picks.concat(pc.hj);
+    acSetHit(x);acStyleLines();acRenderRes();
+  });
+  let drag=null;
+  const sAt=(cv,e)=>{const r=cv.getBoundingClientRect();return R.lo+Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(R.hi-R.lo);};
+  el.querySelectorAll('[data-shstrip]').forEach(cv=>{
+    cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(er){}drag={cv,s0:sAt(cv,e)};};
+    cv.onpointermove=e=>{if(!drag||drag.cv!==cv)return;const s1=sAt(cv,e);if(Math.abs(s1-drag.s0)<20)return;drag.a=Math.min(drag.s0,s1);drag.b=Math.max(drag.s0,s1);acShDraw(drag.a,drag.b);const t=document.getElementById('_ac_shsel');if(t)t.textContent=Math.round(drag.b-drag.a)+' m';};
+    cv.onpointerup=cv.onpointercancel=()=>{if(!drag)return;const d=drag;drag=null;if(d.a==null)return;let a=d.a,b=d.b;if(b-a<50)b=Math.min(R.hi,a+50);R.secs.forEach(z=>{if(Math.abs(a-z.a)<15)a=z.a;if(Math.abs(b-z.b)<15)b=z.b;});acShApply(a,b);};
+  });
+  acShDraw();
+}
+function acShDraw(A,B){
+  const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;const dpr=window.devicePixelRatio||1;
+  if(A==null&&c.shMode){A=c.shA;B=c.shB;}
+  let pl=[];R.pieces.forEach(pc=>pc.pace.forEach(q=>pl.push(q[1])));pl.sort((p,q)=>p-q);
+  const fast=pl.length?pl[Math.floor(pl.length*0.03)]:90,slow=pl.length?pl[Math.floor(pl.length*0.97)]:150,sp=Math.max(8,slow-fast);
+  document.querySelectorAll('[data-shstrip]').forEach(cv=>{
+    const pc=R.pieces[+cv.dataset.shstrip],w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+    cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+    const X=s=>(s-R.lo)/(R.hi-R.lo)*w,x=pc.x,on=pc.hj!=null&&x&&(x.picks||[]).includes(pc.hj);
+    g.fillStyle='#161D33';g.fillRect(0,0,w,h);
+    R.secs.forEach(z=>{g.fillStyle='rgba(255,122,47,.16)';g.fillRect(X(z.a),0,X(z.b)-X(z.a),h);});
+    if(pc.s0>R.lo){g.fillStyle='rgba(3,13,30,.75)';g.fillRect(0,0,X(pc.s0),h);}
+    if(pc.s1<R.hi){g.fillStyle='rgba(3,13,30,.75)';g.fillRect(X(pc.s1),0,w-X(pc.s1),h);}
+    if(A!=null){g.fillStyle='rgba(30,136,229,.28)';g.fillRect(X(A),0,X(B)-X(A),h);g.strokeStyle='#7FB8FF';g.lineWidth=1.2;g.beginPath();g.moveTo(X(A),0);g.lineTo(X(A),h);g.moveTo(X(B),0);g.lineTo(X(B),h);g.stroke();}
+    g.strokeStyle=on?((x.pcol&&x.pcol[pc.hj])||x.col):(x?x.col:'#6E7896');g.globalAlpha=on?1:0.45;g.lineWidth=2;g.lineJoin='round';g.beginPath();let f=true;
+    pc.pace.forEach(q=>{const y=3+(Math.max(fast,Math.min(slow,q[1]))-fast)/sp*(h-6);f?g.moveTo(X(q[0]),y):g.lineTo(X(q[0]),y);f=false;});g.stroke();g.globalAlpha=1;
+  });
+}
 function acCutRemove(x){(x.units||[]).forEach(u=>{if(u.cutLine){try{_ac.map.removeLayer(u.cutLine);}catch(e){}u.cutLine=null;}});}
 function acUnits(){return _ac?_ac.S.filter(x=>x.on).flatMap(x=>x.units||[]):[];}
 function acSetHit(x){
@@ -15446,7 +15722,9 @@ function acAvg(x,k){
 }
 function acRenderRes(){
   const c=_ac,el=document.getElementById('_ac_res');if(!c||!el)return;
-  if(!c.sec){el.innerHTML='<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Once a stretch is picked, every session is cut at the same start and finish lines and the times, stroke chart and play-through appear here. Untick a session to hide it, or \u2715 to remove it.</div>';return;}
+  if(acShEnsure())return;
+  const SHH=acShHtml();
+  if(!c.sec){el.innerHTML=SHH+'<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Once a stretch is picked, every session is cut at the same start and finish lines and the times, stroke chart and play-through appear here. Untick a session to hide it, or \u2715 to remove it.</div>';acShWire(el);acShMap();return;}
   const on=c.S.filter(x=>x.on),hit=on.filter(x=>x.units&&x.units.length),U=acUnits();
   const best=U.length?Math.min(...U.map(u=>u.h.timeMs)):0;
   const td='padding:5px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11px;text-align:right;';
@@ -15476,7 +15754,7 @@ function acRenderRes(){
     +'<span id="_ac_read" style="font-size:11px;margin-left:auto;"></span></div>'
     +'<div style="position:relative;"><canvas id="_ac_chart" style="width:100%;height:280px;display:block;background:var(--s2);border-radius:8px;touch-action:none;"></canvas></div>'
     +'<div style="font-size:10px;color:var(--muted);margin-top:3px;">x = metres from the start line. Move across the chart to read every session at the same point.</div>';
-  el.innerHTML=h;
+  el.innerHTML=SHH+h;acShWire(el);acShMap();
   el.querySelectorAll('button[data-acpx]').forEach(b=>{b.onclick=()=>{const x=c.S[+b.dataset.acpx],j=+b.dataset.pi;
     if(x.picks.includes(j)){if(x.picks.length===1){toast('Keep at least one pass - untick the session to hide it');return;}x.picks=x.picks.filter(v=>v!==j);}else x.picks=x.picks.concat(j);
     acSetHit(x);acRenderRes();};});
