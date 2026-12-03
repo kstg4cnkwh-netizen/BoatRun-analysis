@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_09">
+<meta name="br-build" content="Analyser_261204_11">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15299,7 +15299,7 @@ function acLegend(){
       +'<button type="button" class="ac-ib ac-ix" data-acx="'+k+'" title="Remove from the comparison" aria-label="Remove">\u2715</button></div>';}).join('')
     +(_ac.S.length?'<span style="font-size:11px;color:var(--muted);margin-top:2px;">\u270e renames a session only here, in the play-through and in the video (saved on this device). It does not change the session\u2019s own name.</span>':'<span style="font-size:12px;color:var(--muted);">No sessions yet. Open some with the buttons above.</span>');
   el.querySelectorAll('[data-acx]').forEach(sp=>{sp.onclick=e=>{e.preventDefault();e.stopPropagation();acRemove(_ac.S[+sp.dataset.acx]);};});
-  el.querySelectorAll('[data-acr]').forEach(sp=>{sp.onclick=e=>{e.preventDefault();e.stopPropagation();const x=_ac.S[+sp.dataset.acr];const v=prompt('Name shown in Head to Head, the play-through and the video.\nThis does not change the session\u2019s own name. Saved on this device.\nLeave empty to go back to the original name.',x.name);if(v==null)return;acAliasSet(x.s,v.trim().slice(0,60));x.name=acName(x.s);(x.units||[]).forEach(u=>{u.name=x.hits&&x.hits.length>1?x.name+' \u00b7 pass '+(u.pi+1):x.name;});acLegend();acRenderRes();};});
+  el.querySelectorAll('[data-acr]').forEach(sp=>{sp.onclick=e=>{e.preventDefault();e.stopPropagation();const x=_ac.S[+sp.dataset.acr];const v=prompt('Name shown in Head to Head, the play-through and the video.\nThis does not change the session\u2019s own name. Saved on this device.\nLeave empty to go back to the original name.',x.name);if(v==null)return;acAliasSet(x.s,v.trim().slice(0,60));x.name=acName(x.s);(x.units||[]).forEach(u=>{u.name=u.h&&u.h.pc?acShPcName(u.h.pc):(x.hits&&x.hits.length>1?x.name+' \u00b7 pass '+(u.pi+1):x.name);});acLegend();acRenderRes();};});
   el.querySelectorAll('input[data-ac]').forEach(cb=>{cb.onchange=()=>{const x=_ac.S[+cb.dataset.ac];x.on=cb.checked;acStyleLines();acLegend();acRenderRes();};});
 }
 /* Remove a session from the comparison: it is closed (taken out of the loaded
@@ -15635,7 +15635,7 @@ function acShApply(a,b,keep){
   R.pieces.forEach(pc=>{
     pc.hj=null;const st=brShStats(pc,a,b),x=pc.x;if(!st||!x||!x.on)return;
     const T=[[0,0]];pc.T.forEach(q=>{if(q[0]>st.t0&&q[0]<st.t1)T.push([(q[0]-st.t0)/1000,(q[1]-a)*L/(b-a)]);});T.push([(st.t1-st.t0)/1000,L]);
-    pc.hj=x.hits.length;x.hits.push({startT:st.t0,endT:st.t1,timeMs:st.t1-st.t0,trace:T});
+    pc.hj=x.hits.length;x.hits.push({startT:st.t0,endT:st.t1,timeMs:st.t1-st.t0,trace:T,pc});
     if(n<8&&!off.has(R.pieces.indexOf(pc))){x.picks.push(pc.hj);n++;}
     if(!ref)ref={x,st};
   });
@@ -15673,10 +15673,11 @@ function acShHtml(){
     const x=pc.x,st=sts[i],on=picked(pc),col=on?((x.pcol&&x.pcol[pc.hj])||x.col):'#6E7896';
     const stat=st?'<b style="font-size:14px;">'+fc(st.time)+'</b> '+(on&&best!=null?(st.time===best?'<span style="color:#2ee06a;font-weight:800;font-size:10px;">BEST</span>':'<span style="color:var(--muted);font-size:11px;">+'+(st.time-best).toFixed(1)+'</span>'):'')+'<span style="color:var(--muted);font-size:11px;margin-left:8px;">'+fc(st.pace)+' /500 · '+(st.rate?st.rate.toFixed(1)+' spm':'-- spm')+'</span>'
       :'<span style="color:var(--muted);font-size:11px;">'+(A==null?'':'Didn’t row all of it')+'</span>';
-    return '<div style="display:flex;align-items:center;gap:10px;margin-top:5px;'+(st||A==null?'':'opacity:.55;')+'">'
-      +'<button type="button" data-shpick="'+i+'" style="width:230px;flex:none;display:flex;align-items:center;gap:8px;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;font:inherit;"><span style="width:12px;height:12px;border-radius:6px;flex:none;box-sizing:border-box;'+(on?'background:'+col:'border:2px solid #6E7896')+';"></span><span style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_secEsc((multi(pc.key)?'#'+pc.n+' ':'')+(x?x.name:''))+'</span></button>'
+    const tc=on||!st?'var(--text)':'var(--muted)';
+    return '<div style="display:flex;align-items:center;gap:10px;margin-top:5px;'+(st||A==null?'':'opacity:.45;')+'">'
+      +'<button type="button" data-shpick="'+i+'" style="width:230px;flex:none;display:flex;align-items:center;gap:8px;text-align:left;background:none;border:0;color:'+tc+';cursor:pointer;padding:0;font:inherit;"><span style="width:12px;height:12px;border-radius:6px;flex:none;box-sizing:border-box;'+(on?'background:'+col:'border:2px solid #6E7896')+';"></span><span style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_secEsc(acShPcName(pc))+'</span></button>'+'<button type="button" class="ac-ib" data-shren="'+i+'" title="Rename this boat for Head to Head, the play-through and the video" aria-label="Rename" style="flex:none;">\u270e</button>'
       +'<canvas data-shstrip="'+i+'" style="flex:1;min-width:0;height:30px;border-radius:5px;touch-action:none;cursor:ew-resize;"></canvas>'
-      +'<button type="button" data-shpick="'+i+'" style="width:240px;flex:none;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;font:inherit;">'+stat+'</button></div>';
+      +'<button type="button" data-shpick="'+i+'" style="width:240px;flex:none;text-align:left;background:none;border:0;color:'+tc+';cursor:pointer;padding:0;font:inherit;'+(on||!st?'':'opacity:.6;')+'">'+stat+'</button></div>';
   }).join('');
   const dirs=sh.dirs.length>1?'<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">'+sh.dirs.map((d,i)=>chip(i===sh.di,'<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle;">'+brShDirSvg(d.brg)+'<span style="font-size:13px;font-weight:800;">'+d.lab.toUpperCase()+'</span><span style="font-size:11px;opacity:.8;">'+d.pieces.length+'</span></span>','title="Rowed '+d.dir+' \u00b7 '+d.pieces.length+' passes" data-shdir="'+i+'"')).join('')+'</div>':'';
   return '<div style="padding:8px 10px;border-radius:10px;background:var(--s2);margin-bottom:10px;">'
@@ -15699,7 +15700,14 @@ function acShFromLL(A,B){
     sh.di=i;sh.res=d;acShApply(a,b);return true;}
   return false;
 }
-function acShSliders(){const c=_ac,R=c.sh.res;if(!c.shMode)return '';return '<div style="margin-left:240px;margin-right:250px;color:var(--text);">'+brShBarHtml(R.lo,R.hi,c.shA,c.shB)+'</div>';}
+function acShSliders(){const c=_ac,R=c.sh.res;if(!c.shMode)return '';return '<div style="margin-left:286px;margin-right:250px;color:var(--text);">'+brShBarHtml(R.lo,R.hi,c.shA,c.shB)+'</div>';}
+/* 4 Dec: the name of a pass on the shared water: its own name if renamed (saved on this device),
+   else the session's name, with #n when the session has more than one pass */
+function acShPcName(pc){
+  const x=pc&&pc.x;if(!x)return '';const al=acAliases()[acKey(x.s)+'#'+pc.n];if(al)return al;
+  const R=_ac&&_ac.sh&&_ac.sh.res,multi=R?R.pieces.filter(q=>q.key===pc.key).length>1:false;
+  return (multi?'#'+pc.n+' ':'')+x.name;
+}
 function acShSelTxt(){const c=_ac,R=c.sh&&c.sh.res;if(!R||!c.shMode)return 'No stretch picked';const z=R.secs.find(q=>Math.abs(q.a-c.shA)<3&&Math.abs(q.b-c.shB)<3);return (z&&z.len?Math.round(z.len):Math.round(c.shB-c.shA))+' m'+(z?' · '+_secEsc(z.name||'Sector'):' · '+Math.round(c.shA-R.lo)+' to '+Math.round(c.shB-R.lo)+' m along');}
 function acShWire(el){
   const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
@@ -15708,6 +15716,10 @@ function acShWire(el){
   el.querySelectorAll('[data-shall]').forEach(b=>b.onclick=()=>acShApply(R.lo,R.hi,true));
   el.querySelectorAll('[data-shmost]').forEach(b=>b.onclick=()=>acShApply(R.pickA,R.pickB));
   el.querySelectorAll('[data-shbest]').forEach(b=>b.onclick=()=>acShApply(R.bestA,R.bestB));
+  el.querySelectorAll('[data-shren]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const pc=R.pieces[+b.dataset.shren],x=pc.x;if(!x)return;
+    const v=prompt('Name for this boat in Head to Head, the play-through and the video.\nSaved on this device. Leave empty to go back to the automatic name.',acShPcName(pc));if(v==null)return;
+    const a=acAliases(),k=acKey(x.s)+'#'+pc.n;if(v.trim())a[k]=v.trim().slice(0,60);else delete a[k];try{localStorage.setItem('br_h2h_names',JSON.stringify(a));}catch(er){}
+    c.S.forEach(y=>(y.units||[]).forEach(u=>{if(u.h&&u.h.pc)u.name=acShPcName(u.h.pc);}));acRenderRes();});
   el.querySelectorAll('[data-shpick]').forEach(b=>b.onclick=()=>{
     const pc=R.pieces[+b.dataset.shpick],x=pc.x;if(!c.shMode||pc.hj==null||!x){toast('That pass didn’t row all of the stretch');return;}
     const pi=R.pieces.indexOf(pc);c.shOff=c.shOff||new Set();
@@ -15740,7 +15752,7 @@ function acShDraw(A,B){
     if(pc.s0>R.lo){g.fillStyle='rgba(3,13,30,.75)';g.fillRect(0,0,X(pc.s0),h);}
     if(pc.s1<R.hi){g.fillStyle='rgba(3,13,30,.75)';g.fillRect(X(pc.s1),0,w-X(pc.s1),h);}
     if(A!=null){g.fillStyle='rgba(30,136,229,.28)';g.fillRect(X(A),0,X(B)-X(A),h);g.strokeStyle='#7FB8FF';g.lineWidth=1.2;g.beginPath();g.moveTo(X(A),0);g.lineTo(X(A),h);g.moveTo(X(B),0);g.lineTo(X(B),h);g.stroke();}
-    g.strokeStyle=on?((x.pcol&&x.pcol[pc.hj])||x.col):(x?x.col:'#6E7896');g.globalAlpha=on?1:0.45;g.lineWidth=2;g.lineJoin='round';g.beginPath();let f=true;
+    g.strokeStyle=on?((x.pcol&&x.pcol[pc.hj])||x.col):(x?x.col:'#6E7896');g.globalAlpha=1;g.lineWidth=2;g.lineJoin='round';g.beginPath();let f=true;
     pc.pace.forEach(q=>{const y=3+(Math.max(fast,Math.min(slow,q[1]))-fast)/sp*(h-6);f?g.moveTo(X(q[0]),y):g.lineTo(X(q[0]),y);f=false;});g.stroke();g.globalAlpha=1;
   });
 }
@@ -15758,7 +15770,7 @@ function acSetHit(x){
   x.units=x.picks.map(pi=>{
     const h=x.hits[pi];
     if(!x.pcol[pi])x.pcol[pi]=Object.keys(x.pcol).length?SECTOR_CMP_COLORS[c.nCol++%SECTOR_CMP_COLORS.length]:x.col;
-    const u={x,s:x.s,tr:x.tr,pi,h,col:x.pcol[pi],name:x.hits.length>1?x.name+' · pass '+(pi+1):x.name};
+    const u={x,s:x.s,tr:x.tr,pi,h,col:x.pcol[pi],name:h.pc?acShPcName(h.pc):(x.hits.length>1?x.name+' · pass '+(pi+1):x.name)};
     const seg=_secCmpTrim(x.tr,h.startT,h.endT);
     if(seg.length>1)u.cutLine=L.polyline(seg.map(p=>[p.lat,p.lon]),{color:u.col,weight:6,opacity:1});
     if(u.cutLine&&x.on)u.cutLine.addTo(c.map);
@@ -15826,7 +15838,7 @@ function acRenderRes(){
   const td='padding:5px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11px;text-align:right;';
   let h='<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap;"><div style="font-size:12px;font-weight:700;">'+c.sec.distance+' m stretch · '+hit.length+' of '+on.length+' sessions crossed both lines</div>'
     +(U.length?'<button class="dzbtn dzbtn-pri" id="_ac_play" style="font-size:11px;">▶ Play through</button>':'')+'</div>';
-  h+='<div class="twrap" style="margin-bottom:8px;"><table style="width:100%;"><thead><tr><th style="text-align:left;">Session</th><th>Time</th><th>Gap</th><th>Pace</th><th>Rate</th><th>DPS</th><th>HR</th><th title="Passes through this stretch in that session. Tap to add or remove a pass.">Passes</th></tr></thead><tbody>';
+  h+='<div class="twrap" style="margin-bottom:8px;"><table style="width:100%;"><thead><tr><th style="text-align:left;">Session</th><th>Time</th><th>Gap</th><th>Pace</th><th>Rate</th><th>DPS</th><th>HR</th>'+(c.shMode?'':'<th title="Passes through this stretch in that session. Tap to add or remove a pass.">Passes</th>')+'</tr></thead><tbody>';
   const chipDone=new Set();
   const chips=x=>{const k=c.S.indexOf(x);return x.hits.map((hh,j)=>{const onp=x.picks.includes(j);
     return '<button data-acpx="'+k+'" data-pi="'+j+'" title="Pass '+(j+1)+' · '+fmtRecordTime(hh.timeMs)+(onp?' · tap to remove':' · tap to add')+'" style="font-size:10px;font-weight:700;min-width:22px;padding:2px 6px;margin-left:3px;border-radius:6px;cursor:pointer;border:1px solid '+(onp?(x.pcol[j]||x.col):'var(--border)')+';background:'+(onp?(x.pcol[j]||x.col):'transparent')+';color:'+(onp?'#000':'var(--text)')+';">'+(j+1)+'</button>';}).join('');};
@@ -15837,11 +15849,11 @@ function acRenderRes(){
     let pc='1';
     if(x.hits.length>1){if(!chipDone.has(x)){chipDone.add(x);pc=chips(x);}else pc='';}
     h+='<tr><td style="'+td+'text-align:left;">'+dot+_secEsc(u.name)+'</td><td style="'+td+'font-weight:700;">'+fmtRecordTime(u.h.timeMs)+'</td><td style="'+td+'">'+(gap>0?'+'+(gap/1000).toFixed(1)+' s':'—')+'</td>'
-      +'<td style="'+td+'">'+fmtPaceU(sectorPace(u.h.timeMs,c.sec.distance))+'</td><td style="'+td+'">'+acFmt('rate',acAvg(u,'rate'))+'</td><td style="'+td+'">'+acFmt('dps',acAvg(u,'dps'))+'</td><td style="'+td+'">'+acFmt('hr',acAvg(u,'hr'))+'</td><td style="'+td+'">'+pc+'</td></tr>';
+      +'<td style="'+td+'">'+fmtPaceU(sectorPace(u.h.timeMs,c.sec.distance))+'</td><td style="'+td+'">'+acFmt('rate',acAvg(u,'rate'))+'</td><td style="'+td+'">'+acFmt('dps',acAvg(u,'dps'))+'</td><td style="'+td+'">'+acFmt('hr',acAvg(u,'hr'))+'</td>'+(c.shMode?'':'<td style="'+td+'">'+pc+'</td>')+'</tr>';
   });
   on.filter(x=>!(x.units&&x.units.length)).forEach(x=>{
     const dot='<span style="width:10px;height:10px;border-radius:50%;background:'+x.col+';display:inline-block;margin-right:6px;vertical-align:middle;"></span>';
-    h+='<tr style="opacity:.5;"><td style="'+td+'text-align:left;">'+dot+_secEsc(x.name)+'</td><td style="'+td+'" colspan="7">did not cross both lines</td></tr>';
+    h+='<tr style="opacity:.5;"><td style="'+td+'text-align:left;">'+dot+_secEsc(x.name)+'</td><td style="'+td+'" colspan="'+(c.shMode?6:7)+'">did not cross both lines</td></tr>';
   });
   h+='</tbody></table></div>';
   h+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><span style="font-size:12px;font-weight:700;">Stroke chart</span>'
