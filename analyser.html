@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_13">
+<meta name="br-build" content="Analyser_261203_15">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -790,7 +790,7 @@ body.light .hdrname{color:#fff;}
   </div>
   <button class="hbtn hicon-btn" id="openbtn" style="display:none;"><img class="hicon-img" src="icons/Open.svg"><span class="hicon-txt">Open</span></button>
   <button class="hbtn hicon-btn" id="summarybtn" style="display:none;" title="Summary and personal bests"><img class="hicon-img" src="icons/Win.svg"><span class="hicon-txt">Summary</span></button>
-  <button class="hbtn hicon-btn" id="wktbtn" title="Create and edit workouts for BoatRun Metrics"><svg class="hicon-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M4 12h16M4 18h7"/></svg><span class="hicon-txt">Workouts</span></button>
+  <!-- 3 Dec: Workouts header button removed (workouts are in the calendar) -->
   <button class="hbtn hicon-btn" id="gdrivebtn" title="Step 1 of 2: sign in to your BoatRun account"><span id="gdrivedot" class="src-ic src-ic-drive" style="color:#e67e22;margin-right:5px;"></span><span class="hicon-txt" id="gdrivelabel">Sign in</span></button>
   <div class="hmenu-wrap">
     <button class="hbtn hicon-btn" id="viewmenubtn" title="Tiles, dark or light mode, pane order"><img class="hicon-img" src="icons/Tiles.svg"><span class="hicon-txt">View ▾</span></button>
@@ -13723,7 +13723,7 @@ async function showStartup(){
      if(t==='plan'){try{sznRender();}catch(e){}try{renderLoadPanel();}catch(e){}}
    };
    bar.onclick=e=>{const b=e.target.closest('button');if(b)setP(b.dataset.prc);};
-   document.getElementById('sz-plan-wkt').onclick=()=>{const w=document.getElementById('wktbtn');if(w)w.click();};
+   {const e=document.getElementById('sz-plan-wkt');if(e)e.onclick=()=>window.showWorkoutsModal();}
    window._szSetPrc=setP;
    let p0='row';try{const v=localStorage.getItem('_sz_prc');if(v==='plan'||v==='coach'||v==='row'||v==='nav')p0=v;else if(v==='load')p0='plan';}catch(e){}
    setP(p0);}
@@ -17157,7 +17157,7 @@ window.showWorkoutsModal=function(opts){
   }else renderList();
   if(AnalyserDrive.isSignedIn())AnalyserDrive.pullPrefs().then(cur=>{if(!cur)return;applyWorkoutsFromPrefs(cur.workouts);if(_wktOnList&&!edit&&!quick&&!opts.viewId&&!opts.viewW&&document.getElementById('_wkt_modal'))renderList();}).catch(()=>{});
 };
-document.getElementById('wktbtn').onclick=window.showWorkoutsModal;
+/* 3 Dec: header Workouts button removed */
 wktUpdateBtn();
 /* Until workouts are on, re-check Drive whenever the page comes back into
    view, so they switch on as soon as the phone has synced - no reload needed. */
@@ -19353,6 +19353,15 @@ async function sqManageOpen(c){
     try{const r=await sqFb(c+'/members',au);if(r.ok)mem=(await r.json())||{};}catch(e){}
     try{const r=await sqFb(c+'/coaches',au);if(r.ok)co=(await r.json())||{};}catch(e){}
     try{const r=await sqFb(c+'/coachReq',au);if(r.ok)rq=(await r.json())||{};}catch(e){}
+    /* 3 Dec: also everyone who has used the squad before the members list existed:
+       uploads (idx, with the account that sent them), shared training load, and live phones */
+    const ex={};
+    try{(await fetchSquadMetas(c)||[]).forEach(m=>{const t=+m.t||+m.id||0,n=String(m.rower||m.name||'').trim(),key=m.uid||('n:'+n.toLowerCase());if(!m.uid&&!n)return;const e=ex[key]||(ex[key]={uid:m.uid||null,name:n,t:0,ns:0});e.ns++;if(t>=e.t){e.t=t;if(n)e.name=n;}});}catch(e){}
+    try{const r=await sqFb(c+'/load',au);if(r.ok){const Ld=(await r.json())||{};Object.keys(Ld).forEach(uid=>{const x=Ld[uid]||{};const e=ex[uid]||(ex[uid]={uid,name:'',t:0,ns:0});if(+x.t>e.t)e.t=+x.t;if(!e.name)e.name=String(x.name||'');});}}catch(e){}
+    try{const r=await fetch(sqProxy(c,'rowers'));if(r.ok){const R=(await r.json())||{};Object.values(R).forEach(x=>{const n=String(x&&x.name||'').trim();if(!n)return;const key='n:'+n.toLowerCase();const e=ex[key]||(ex[key]={uid:null,name:n,t:0,ns:0});if(+x.t>e.t)e.t=+x.t;});}}catch(e){}
+    Object.values(ex).forEach(e=>{if(e.uid){const m=mem[e.uid]||(mem[e.uid]={name:e.name||'Member',t:0});if(!m.t||e.t>m.t)m.t=e.t;if(!m.name||m.name==='Member')m.name=e.name||m.name;m.ns=e.ns;}});
+    const accN=new Set(Object.keys(mem).map(id=>String(mem[id].name||'').toLowerCase()).concat(Object.keys(co).map(id=>String((co[id]||{}).name||'').toLowerCase())));
+    var noAcc=Object.values(ex).filter(e=>!e.uid&&!accN.has(e.name.toLowerCase())).sort((p,q)=>p.name.localeCompare(q.name));
   }
   const ids=[...new Set([a.owner].concat(Object.keys(mem),Object.keys(co),Object.keys(rq)).filter(Boolean))];
   const nm=id=>(mem[id]&&mem[id].name)||(co[id]&&co[id].name)||(rq[id]&&rq[id].name)||(id===a.owner?a.ownerName:'')||'Member';
@@ -19369,7 +19378,7 @@ async function sqManageOpen(c){
     ids.forEach(id=>{
       const r=roleOf(id),req=rq[id],m=mem[id]||{},email=(req&&req.email)||m.email||'',isMe=id===au.uid;
       h+='<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--border);'+(req&&r!=='coach'?'background:rgba(230,126,34,.08);':'')+'"><div style="flex:1;min-width:0;"><div style="font-weight:700;">'+_secEsc(nm(id))+(isMe?' <span style="opacity:.6;font-weight:400;">(you)</span>':'')+'</div>'
-        +'<div style="font-size:11px;opacity:.7;">'+_secEsc(email)+(email&&m.t?' · ':'')+(m.t?'last seen '+when(m.t)+(m.app==='M'?' (Metrics)':m.app==='A'?' (Analyser)':''):'')+(req&&r!=='coach'?' · <b style="color:#e67e22;">asked to be a coach</b>':'')+'</div></div>';
+        +'<div style="font-size:11px;opacity:.7;">'+_secEsc(email)+(email&&m.t?' · ':'')+(m.t?'last seen '+when(m.t)+(m.app==='M'?' (Metrics)':m.app==='A'?' (Analyser)':''):'')+(m.ns?' · '+m.ns+' session'+(m.ns===1?'':'s')+' uploaded':'')+(req&&r!=='coach'?' · <b style="color:#e67e22;">asked to be a coach</b>':'')+'</div></div>';
       if(r==='owner')h+='<span style="font-size:12px;font-weight:800;color:#6a3fb0;padding:6px 8px;">OWNER</span>'+(adm&&!a.me?'':'');
       else{
         if(req&&r!=='coach')h+=B('data-sqok',id,'#27ae60','Approve')+B('data-sqno',id,'#c0392b','Decline');
@@ -19378,6 +19387,10 @@ async function sqManageOpen(c){
       }
       h+='</div>';
     });
+    if(typeof noAcc!=='undefined'&&noAcc.length){
+      h+='<div style="font-size:12px;font-weight:800;margin-top:14px;">Not signed in ('+noAcc.length+')</div><div style="font-size:11px;opacity:.7;margin-bottom:4px;">Used the squad from a phone that is not signed in to a BoatRun account, so they can only be athletes. Ask them to sign in to BoatRun in Metrics to give them a role.</div>';
+      noAcc.forEach(e=>{h+='<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);opacity:.85;"><div style="flex:1;min-width:0;"><div style="font-weight:700;">'+_secEsc(e.name)+'</div><div style="font-size:11px;opacity:.7;">'+(e.t?'last seen '+when(e.t):'')+(e.ns?' · '+e.ns+' session'+(e.ns===1?'':'s')+' uploaded':'')+'</div></div><span style="font-size:12px;opacity:.7;padding:6px 8px;">Athlete</span></div>';});
+    }
     h+='<div style="font-size:11px;opacity:.65;margin-top:8px;">★ makes someone the owner (you become a coach). People join a squad with its code and password; this list only sets what they can do.</div>';
   }else{
     h+='<div style="padding:10px 0;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;">'+(a.coach?'<button id="sqm-quit" class="hbtn">Give up coach access</button>':a.pending?'<span style="font-size:13px;">Coach access requested – waiting for '+_secEsc(a.ownerName||'the owner')+'.</span>':'<button id="sqm-req" class="hbtn" style="font-weight:800;">Request coach access</button>')+'</div>';
