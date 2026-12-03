@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_07">
+<meta name="br-build" content="Analyser_261203_08">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3995,7 +3995,9 @@ function mergeSectors(a,b){
     if(!s||!s.id)return;
     const c=map[s.id];
     if(!c){map[s.id]=s;return;}
-    if(c.deleted||s.deleted){map[s.id]={id:s.id,name:c.name||s.name,deleted:true};return;}
+    if(c.deleted||s.deleted){const tomb=c.deleted?c:s,live=c.deleted?s:c;
+      if(!live.deleted&&(+live.added||0)>(+tomb.del||0)){map[s.id]=live;return;}   /* 3 Dec: added again after it was deleted - the newer action wins */
+      map[s.id]={id:s.id,name:c.name||s.name,deleted:true,del:Math.max(+c.del||0,+s.del||0)||undefined};return;}
     if((s.rev||0)!==(c.rev||0)){map[s.id]=(s.rev||0)>(c.rev||0)?s:c;return;}
     const res={};
     (c.results||[]).concat(s.results||[]).forEach(r=>{if(r&&r.key)res[r.key]=r;});
@@ -4852,7 +4854,7 @@ function venuesSync(){
   Object.values(_venueTiles).forEach(T=>(T.v||[]).forEach(x=>{if(venueOk(x))live.add(x.vid);}));
   Object.values(_venueTiles).forEach(T=>(T.v||[]).forEach(x=>{
     const id='venue_'+x.vid,ix=SECTORS_DB.findIndex(s=>s.id===id);
-    if(x.deleted||!venueOk(x)){if(x.deleted&&!live.has(x.vid)&&ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true};ch=true;}return;}
+    if(x.deleted||!venueOk(x)){if(x.deleted&&!live.has(x.vid)&&ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true,del:Date.now()};ch=true;}return;}
     const rev=+x.upd||1,def={name:x.name,origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,venue:true,venueArea:x.area,venueName:x.venue,venueId:x.venueId,venueTile:x.vt,rev};
     if(ix<0){if(x.archived)return;SECTORS_DB.push({id,created:new Date().toISOString(),best:null,results:[],...def});ch=true;return;}   /* 3 Dec: archived = kept by those who have it, not given to anyone new */
     const s=SECTORS_DB[ix];if(s.deleted)return;
@@ -5146,7 +5148,7 @@ function clubSecSync(){
     const D=_clubSecData[code];if(!D)return;
     (D.all||[]).forEach(x=>{
       const id=clubSecId(code,x.sid),ix=SECTORS_DB.findIndex(s=>s.id===id);
-      if(x.deleted){if(ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true};ch=true;}return;}
+      if(x.deleted){if(ix>=0&&!SECTORS_DB[ix].deleted){SECTORS_DB[ix]={id,name:SECTORS_DB[ix].name,deleted:true,del:Date.now()};ch=true;}return;}
       if(!x.origin||!Array.isArray(x.ref)||x.ref.length<2)return;
       const rev=+x.upd||1;
       const def={name:String(x.name||'Sector').slice(0,60),origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,club:code,clubName:D.name,rev};
@@ -5193,7 +5195,7 @@ function clubSecMoveResults(fromId,toId){
   const res={};(b.results||[]).concat(a.results||[]).forEach(r=>{if(r&&r.key&&!res[r.key])res[r.key]=r;});
   b.results=Object.values(res);b.best=sectorPickBest(b.best,a.best);sectorDedupe(b);
   try{if(SEC_TARGETS[fromId]&&!SEC_TARGETS[toId]){SEC_TARGETS[toId]=SEC_TARGETS[fromId];localStorage.setItem('br_sec_targets',JSON.stringify(SEC_TARGETS));pushSecTargets();}}catch(e){}
-  const ix=SECTORS_DB.findIndex(x=>x.id===fromId);SECTORS_DB[ix]={id:fromId,name:a.name,deleted:true};
+  const ix=SECTORS_DB.findIndex(x=>x.id===fromId);SECTORS_DB[ix]={id:fromId,name:a.name,deleted:true,del:Date.now()};
   saveSectors();return (a.results||[]).length;
 }
 window.clubSecUse=function(id){
@@ -5236,7 +5238,7 @@ window.clubSecRemoveFromClub=async function(id){
   if(!r.ok){toast(navFbMsg(r,'Could not remove it - check the club edit password'),5000);return;}
   const copy={...s,id:'sec_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),rev:Date.now()};delete copy.club;delete copy.clubName;
   SECTORS_DB.push(copy);
-  const ix=SECTORS_DB.findIndex(x=>x.id===id);SECTORS_DB[ix]={id,name:s.name,deleted:true};
+  const ix=SECTORS_DB.findIndex(x=>x.id===id);SECTORS_DB[ix]={id,name:s.name,deleted:true,del:Date.now()};
   saveSectors();
   document.getElementById('_secdet_modal')?.remove();try{if(window._secListRender)window._secListRender();}catch(e){}try{if(SESSIONS.length)renderSectors();}catch(e){}
   toast('Removed from the club · kept as your own sector',4000);
@@ -5463,7 +5465,7 @@ window.editSector=function(id){
 window.deleteSector=function(id){
   const i=SECTORS_DB.findIndex(s=>s.id===id);if(i<0)return;
   if(!confirm('Delete sector "'+SECTORS_DB[i].name+'" and all its results?'))return;
-  SECTORS_DB[i]={id,name:SECTORS_DB[i].name,deleted:true};
+  SECTORS_DB[i]={id,name:SECTORS_DB[i].name,deleted:true,del:Date.now()};
   saveSectors();
   renderSectors();
 };
@@ -5985,7 +5987,7 @@ function venueUseFor(pairs){
   pairs.forEach(({v})=>{const ix=SECTORS_DB.findIndex(x=>x.id==='venue_'+v.vid);if(ix>=0&&SECTORS_DB[ix].deleted)SECTORS_DB.splice(ix,1);});
   venuesSync();
   let n=0,r=0;
-  pairs.forEach(({s,v})=>{const id='venue_'+v.vid;if(!SECTORS_DB.some(x=>x.id===id&&!x.deleted)||!SECTORS_DB.some(x=>x.id===s.id&&!x.deleted))return;r+=clubSecMoveResults(s.id,id);n++;});
+  pairs.forEach(({s,v})=>{const id='venue_'+v.vid,x=SECTORS_DB.find(q=>q.id===id&&!q.deleted);if(!x||!SECTORS_DB.some(q=>q.id===s.id&&!q.deleted))return;x.added=Date.now();r+=clubSecMoveResults(s.id,id);n++;});
   _vnOwn=_vnOwn.filter(p=>!pairs.includes(p));
   try{if(SESSIONS.length)renderSectors();}catch(e){}try{renderStartSectors();}catch(e){}
   toast(n?('Now using '+n+' venue course'+(n===1?'':'s')+(r?' · '+r+' result'+(r===1?'':'s')+' moved':'')):'Nothing to move',4500);
@@ -6002,6 +6004,7 @@ async function vnAdd(v,cids){
   cids.forEach(cid=>{const ix=SECTORS_DB.findIndex(x=>x.id==='venue_'+cid);if(ix>=0&&SECTORS_DB[ix].deleted)SECTORS_DB.splice(ix,1);});
   await venuesFetchTiles([v.t],true);venuesSync();
   const got=cids.filter(cid=>SECTORS_DB.some(x=>x.id==='venue_'+cid&&!x.deleted));
+  got.forEach(cid=>{const x=SECTORS_DB.find(q=>q.id==='venue_'+cid&&!q.deleted);if(x)x.added=Date.now();});   /* 3 Dec: beats an older 'deleted' in Drive */
   if(!got.length){toast('Could not load this venue');return;}
   saveSectors();try{renderStartSectors();}catch(e){}
   toast('Added '+got.length+' course'+(got.length===1?'':'s')+' · '+v.n,4000);vnDraw();
