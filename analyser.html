@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_12">
+<meta name="br-build" content="Analyser_261203_13">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -802,6 +802,7 @@ body.light .hdrname{color:#fff;}
   </div>
   <button class="hbtn hicon-btn" id="infobtn" title="What the metrics mean"><img class="hicon-img" src="icons/Metrics.svg"><span class="hicon-txt">Metrics</span></button>
   <a class="hbtn hicon-btn" href="./stroke-curve.html" target="_blank" rel="noopener" title="How to read your stroke curve"><img class="hicon-img" src="icons/Curve.svg"><span class="hicon-txt">Explanation</span></a>
+  <button class="hbtn hicon-btn" id="squadsbtn" title="Your squads: members and roles"><img class="hicon-img" src="icons/Squad.svg"><span class="hicon-txt">Squads</span></button>
   <button class="hbtn hicon-btn" id="planbtn" title="Basic / Pro plan"><img class="hicon-img" src="icons/Lock.svg"><span class="hicon-txt">Subscription</span></button>
   <button class="hbtn hicon-btn" id="aboutbtn" title="How to use BoatRun, and send feedback"><img class="hicon-img" src="icons/About.svg"><span class="hicon-txt">About</span></button>
   </div>
@@ -19251,14 +19252,16 @@ async function sqAccFetch(c,force){
   try{const r=await sqFb(c+'/owner/name');if(r.ok)o.ownerName=(await r.json())||'';}catch(e){}
   if(au){
     o.me=!!o.owner&&o.owner===au.uid;
-    if(o.me){
-      o.coach=true;
-      try{const r=await sqFb(c+'/coachReq',au);if(r.ok)o.reqs=(await r.json())||{};}catch(e){}
-      try{const r=await sqFb(c+'/coaches',au);if(r.ok)o.coaches=(await r.json())||{};}catch(e){}
-    }else{
+    if(o.me)o.coach=true;
+    else{
       try{const r=await sqFb(c+'/coaches/'+au.uid,au);if(r.ok)o.coach=!!(await r.json());}catch(e){}
       if(!o.coach){try{const r=await sqFb(c+'/coachReq/'+au.uid,au);if(r.ok)o.pending=!!(await r.json());}catch(e){}}
     }
+    if(o.coach){   /* 3 Dec: owner and coaches see requests and coaches */
+      try{const r=await sqFb(c+'/coachReq',au);if(r.ok)o.reqs=(await r.json())||{};}catch(e){}
+      try{const r=await sqFb(c+'/coaches',au);if(r.ok)o.coaches=(await r.json())||{};}catch(e){}
+    }
+    sqMemberPing(c,au);
   }
   _sqAcc[c]=o;return o;
 }
@@ -19310,44 +19313,112 @@ async function sqCoachFlow(c){
   if(!ok){toast('Request not sent - try again',4000);return;}
   sqRoleSet(c,'coach');await sqAccFetch(c,true);toast('Coach access requested');renderStartupCalendar();
 }
-/* Owner: approve / decline requests, remove coaches. Coach: give up access. */
+/* ══════════════════════════════════════════════════════════════════════════
+   MANAGE SQUAD (3 Dec). Everyone who uses a squad while signed in is listed
+   (/squads/CODE/members/UID = {name,t,app}, written by their own app, at most
+   once a day). Roles: Owner (made or claimed the squad), Coach (/coaches/UID),
+   Athlete (everyone else); Requested = asked for coach access (/coachReq/UID).
+   The owner, any coach and BoatRun admins can see the list and set roles.
+   ══════════════════════════════════════════════════════════════════════════ */
+async function sqMemberPing(c,au){
+  const k='br_sqm_'+c+'_'+au.uid;
+  try{if(Date.now()-(+localStorage.getItem(k)||0)<864e5)return;}catch(e){}
+  let em='';try{em=(fbAuth.currentUser&&fbAuth.currentUser.email)||'';}catch(e){}
+  try{const r=await sqFb(c+'/members/'+au.uid,au,{method:'PUT',body:JSON.stringify({name:sqMyName().slice(0,60),email:em.slice(0,100),t:Date.now(),app:'A'})});if(r.ok)localStorage.setItem(k,String(Date.now()));}catch(e){}
+}
+window.openSquads=async function(){
+  const sqs=pvSquads().filter(x=>x.code&&x.code!==DEMO_SQUAD_CODE_SAFE());
+  const ov=sqModal('<div style="display:flex;align-items:center;font-size:1rem;font-weight:800;margin-bottom:6px;"><span style="flex:1;">Squads</span><button id="sqs-x" class="hbtn">✕</button></div>'
+    +'<div style="font-size:12px;opacity:.75;margin-bottom:10px;">Squads you have used. Owners and coaches can manage who is a coach.</div><div id="sqs-list"><div style="font-size:13px;opacity:.7;">Checking…</div></div>');
+  ov.querySelector('#sqs-x').onclick=()=>ov.remove();
+  const list=ov.querySelector('#sqs-list');
+  if(!sqs.length){list.innerHTML='<div style="font-size:13px;opacity:.7;">No squads yet. Load one with “From Squad” on the start page.</div>';return;}
+  const au=await shareAuth();
+  const rows=[];
+  for(const x of sqs){const a=await sqAccFetch(x.code,true);if(au)sqMemberPing(x.code,au);rows.push({x,a});}
+  list.innerHTML=rows.map(({x,a})=>{const role=a.me?'Owner':a.coach?'Coach':a.pending?'Coach requested':'Athlete';const n=a.me||a.coach?Object.keys(a.reqs||{}).length:0;
+    return '<div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--border);">'+pvMarker(pvCol(x.code),9)+'<div style="flex:1;min-width:0;"><div style="font-weight:800;">'+_secEsc(pvSqName(x.code))+'</div><div style="font-size:12px;opacity:.75;">'+x.code+' · you: '+role+(n?' · <b style="color:#e67e22;">'+n+' request'+(n===1?'':'s')+'</b>':'')+'</div></div><button data-sqs-m="'+x.code+'" class="hbtn" style="font-weight:800;">Manage</button></div>';}).join('')
+    +(au?'':'<div style="font-size:12px;color:#e67e22;margin-top:8px;">Sign in to see your role and manage squads.</div>');
+  list.querySelectorAll('[data-sqs-m]').forEach(b=>{b.onclick=()=>{ov.remove();sqManageOpen(b.dataset.sqsM);};});
+};
+/* Manage squad: everyone and their role. Owner / coach / admin can change roles. */
 async function sqManageOpen(c){
   const au=await shareAuth();if(!au){alert('Sign in first.');return;}
+  sqMemberPing(c,au);
   const a=await sqAccFetch(c,true);
-  if(!a.me){
-    if(a.coach&&confirm('Give up coach access to '+pvSqName(c)+'?')){try{await sqFb(c+'/coaches/'+au.uid,au,{method:'DELETE'});}catch(e){}sqRoleSet(c,'athlete');await sqAccFetch(c,true);renderStartupCalendar();}
-    return;
+  let adm=false;try{adm=await venueIsAdmin();}catch(e){}
+  const can=a.me||a.coach||adm;
+  let mem={},co=a.coaches||{},rq=a.reqs||{};
+  if(can){
+    try{const r=await sqFb(c+'/members',au);if(r.ok)mem=(await r.json())||{};}catch(e){}
+    try{const r=await sqFb(c+'/coaches',au);if(r.ok)co=(await r.json())||{};}catch(e){}
+    try{const r=await sqFb(c+'/coachReq',au);if(r.ok)rq=(await r.json())||{};}catch(e){}
   }
-  const R=Object.keys(a.reqs||{}),C=Object.keys(a.coaches||{});
-  const row=(id,x,btns)=>'<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);font-size:13px;"><span style="flex:1;min-width:0;"><b>'+_secEsc(x.name||'Coach')+'</b>'+(x.email?'<br><span style="font-size:11px;opacity:.7;">'+_secEsc(x.email)+'</span>':'')+'</span>'+btns+'</div>';
+  const ids=[...new Set([a.owner].concat(Object.keys(mem),Object.keys(co),Object.keys(rq)).filter(Boolean))];
+  const nm=id=>(mem[id]&&mem[id].name)||(co[id]&&co[id].name)||(rq[id]&&rq[id].name)||(id===a.owner?a.ownerName:'')||'Member';
+  const roleOf=id=>id===a.owner?'owner':co[id]?'coach':'athlete';
+  const when=t=>t?new Date(+t).toLocaleDateString('en-AU',{day:'numeric',month:'short'}):'';
+  ids.sort((p,q)=>({owner:0,coach:1,athlete:2}[roleOf(p)]-{owner:0,coach:1,athlete:2}[roleOf(q)])||(rq[q]?1:0)-(rq[p]?1:0)||nm(p).localeCompare(nm(q)));
+  const S='padding:6px 8px;border-radius:8px;background:var(--s2);color:var(--text);border:1px solid var(--border);font-size:13px;font-family:inherit;';
   const B=(attr,id,col,t)=>'<button '+attr+'="'+_secEsc(id)+'" style="padding:6px 10px;border:none;border-radius:6px;background:'+col+';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">'+t+'</button>';
-  const ov=sqModal('<div style="display:flex;align-items:center;font-size:1rem;font-weight:800;margin-bottom:2px;">'+pvMarker(pvCol(c),10)+_secEsc(pvSqName(c))+' &middot; coaches</div>'
-    +'<div style="font-size:12px;opacity:.75;margin-bottom:10px;">You own this squad. Coaches can plan the squad calendar and see each athlete’s load.</div>'
-    +'<div style="font-size:12px;font-weight:800;margin-top:6px;">Requests</div>'+(R.length?R.map(id=>row(id,a.reqs[id],B('data-sqok',id,'#27ae60','Approve')+B('data-sqno',id,'#c0392b','Decline'))).join(''):'<div style="font-size:12px;opacity:.7;padding:6px 0;">None waiting.</div>')
-    +'<div style="font-size:12px;font-weight:800;margin-top:10px;">Coaches</div>'+(C.length?C.map(id=>row(id,a.coaches[id],B('data-sqrm',id,'#7f8c8d','Remove'))).join(''):'<div style="font-size:12px;opacity:.7;padding:6px 0;">Just you.</div>')
-    +'<button id="sqm-done" style="width:100%;margin-top:12px;padding:10px 0;background:#1E88E5;border:none;color:#fff;border-radius:8px;font-weight:800;cursor:pointer;font-family:inherit;">Done</button>');
-  const re=async()=>{await sqAccFetch(c,true);ov.remove();sqManageOpen(c);renderStartupCalendar();};
-  ov.querySelectorAll('[data-sqok]').forEach(b=>{b.onclick=async()=>{const id=b.dataset.sqok,x=a.reqs[id]||{};
-    const r=await sqFb(c+'/coaches/'+id,au,{method:'PUT',body:JSON.stringify({name:String(x.name||'Coach').slice(0,60),t:Date.now()})}).catch(()=>null);
-    if(r&&r.ok){await sqFb(c+'/coachReq/'+id,au,{method:'DELETE'}).catch(()=>{});toast('Approved '+(x.name||'coach'));}else toast('Not saved - check the database rules are updated',4000);re();};});
-  ov.querySelectorAll('[data-sqno]').forEach(b=>{b.onclick=async()=>{await sqFb(c+'/coachReq/'+b.dataset.sqno,au,{method:'DELETE'}).catch(()=>{});re();};});
-  ov.querySelectorAll('[data-sqrm]').forEach(b=>{b.onclick=async()=>{const x=a.coaches[b.dataset.sqrm]||{};if(!confirm('Remove coach access for '+(x.name||'this coach')+'?'))return;await sqFb(c+'/coaches/'+b.dataset.sqrm,au,{method:'DELETE'}).catch(()=>{});re();};});
+  let h='<div style="display:flex;align-items:center;font-size:1rem;font-weight:800;margin-bottom:2px;">'+pvMarker(pvCol(c),10)+'<span style="flex:1;">'+_secEsc(pvSqName(c))+' · manage squad</span><button id="sqm-x" class="hbtn">✕</button></div>'
+    +'<div style="font-size:12px;opacity:.75;margin-bottom:10px;line-height:1.4;">'+c+' · you are '+(a.me?'the owner':a.coach?'a coach':adm?'a BoatRun admin':a.pending?'an athlete (coach access requested)':'an athlete')+'. '
+    +(can?'<b>Owner</b> made the squad. <b>Coaches</b> plan it, see everyone’s sessions and load, and set roles. <b>Athletes</b> see the plan and their own sessions.':'Only the owner and coaches can see the members and set roles.')+'</div>';
+  if(can){
+    if(!ids.length)h+='<div style="font-size:13px;opacity:.7;">Nobody listed yet. Members appear here once they use the squad while signed in.</div>';
+    ids.forEach(id=>{
+      const r=roleOf(id),req=rq[id],m=mem[id]||{},email=(req&&req.email)||m.email||'',isMe=id===au.uid;
+      h+='<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--border);'+(req&&r!=='coach'?'background:rgba(230,126,34,.08);':'')+'"><div style="flex:1;min-width:0;"><div style="font-weight:700;">'+_secEsc(nm(id))+(isMe?' <span style="opacity:.6;font-weight:400;">(you)</span>':'')+'</div>'
+        +'<div style="font-size:11px;opacity:.7;">'+_secEsc(email)+(email&&m.t?' · ':'')+(m.t?'last seen '+when(m.t)+(m.app==='M'?' (Metrics)':m.app==='A'?' (Analyser)':''):'')+(req&&r!=='coach'?' · <b style="color:#e67e22;">asked to be a coach</b>':'')+'</div></div>';
+      if(r==='owner')h+='<span style="font-size:12px;font-weight:800;color:#6a3fb0;padding:6px 8px;">OWNER</span>'+(adm&&!a.me?'':'');
+      else{
+        if(req&&r!=='coach')h+=B('data-sqok',id,'#27ae60','Approve')+B('data-sqno',id,'#c0392b','Decline');
+        else h+='<select data-sqrole2="'+_secEsc(id)+'" style="'+S+'"><option value="athlete"'+(r==='athlete'?' selected':'')+'>Athlete</option><option value="coach"'+(r==='coach'?' selected':'')+'>Coach</option></select>';
+        if(a.me||adm)h+='<button data-sqown="'+_secEsc(id)+'" title="Make this person the owner" style="'+S+'cursor:pointer;">★</button>';
+      }
+      h+='</div>';
+    });
+    h+='<div style="font-size:11px;opacity:.65;margin-top:8px;">★ makes someone the owner (you become a coach). People join a squad with its code and password; this list only sets what they can do.</div>';
+  }else{
+    h+='<div style="padding:10px 0;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;">'+(a.coach?'<button id="sqm-quit" class="hbtn">Give up coach access</button>':a.pending?'<span style="font-size:13px;">Coach access requested – waiting for '+_secEsc(a.ownerName||'the owner')+'.</span>':'<button id="sqm-req" class="hbtn" style="font-weight:800;">Request coach access</button>')+'</div>';
+  }
+  if(a.coach&&!a.me)h+='<div style="margin-top:6px;"><button id="sqm-quit" class="hbtn" style="font-size:11px;">Give up my coach access</button></div>';
+  h+='<button id="sqm-done" style="width:100%;margin-top:12px;padding:10px 0;background:#1E88E5;border:none;color:#fff;border-radius:8px;font-weight:800;cursor:pointer;font-family:inherit;">Done</button>';
+  const ov=sqModal(h);
+  const re=async()=>{_sqAcc[c]=null;await sqAccFetch(c,true);ov.remove();sqManageOpen(c);try{renderStartupCalendar();}catch(e){}};
+  const setCoach=async(id,on)=>{
+    const r=on?await sqFb(c+'/coaches/'+id,au,{method:'PUT',body:JSON.stringify({name:String(nm(id)).slice(0,60),t:Date.now()})}).catch(()=>null):await sqFb(c+'/coaches/'+id,au,{method:'DELETE'}).catch(()=>null);
+    if(!(r&&r.ok)){toast('Not saved - the database rules need updating (see Manage squad notes)',5000);return false;}
+    await sqFb(c+'/coachReq/'+id,au,{method:'DELETE'}).catch(()=>{});return true;
+  };
+  ov.querySelector('#sqm-x')?.addEventListener('click',()=>ov.remove());
   ov.querySelector('#sqm-done').onclick=()=>ov.remove();
-  ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  ov.querySelectorAll('[data-sqok]').forEach(b=>{b.onclick=async()=>{if(await setCoach(b.dataset.sqok,true))toast('Approved '+nm(b.dataset.sqok));re();};});
+  ov.querySelectorAll('[data-sqno]').forEach(b=>{b.onclick=async()=>{await sqFb(c+'/coachReq/'+b.dataset.sqno,au,{method:'DELETE'}).catch(()=>{});re();};});
+  ov.querySelectorAll('[data-sqrole2]').forEach(sel=>{sel.onchange=async()=>{const id=sel.dataset.sqrole2,on=sel.value==='coach';
+    if(!on&&id===au.uid&&!confirm('Remove your own coach access?'))return re();
+    if(await setCoach(id,on))toast(nm(id)+' is now '+(on?'a coach':'an athlete'));re();};});
+  ov.querySelectorAll('[data-sqown]').forEach(b=>{b.onclick=async()=>{const id=b.dataset.sqown;if(!confirm('Make '+nm(id)+' the owner of '+pvSqName(c)+'?'+(a.me?'\n\nYou stay on as a coach.':'')))return;
+    const old=a.owner;
+    const r=await sqFb(c+'/owner',au,{method:'PUT',body:JSON.stringify({uid:id,name:String(nm(id)).slice(0,60),t:Date.now()})}).catch(()=>null);
+    if(!(r&&r.ok)){toast('Not saved',4000);return;}
+    if(old&&old!==id)await sqFb(c+'/coaches/'+old,au,{method:'PUT',body:JSON.stringify({name:String(nm(old)).slice(0,60),t:Date.now()})}).catch(()=>{});
+    await sqFb(c+'/coaches/'+id,au,{method:'DELETE'}).catch(()=>{});
+    toast(nm(id)+' now owns the squad');re();};});
+  ov.querySelector('#sqm-req')?.addEventListener('click',async()=>{ov.remove();await sqCoachFlow(c);});
+  ov.querySelectorAll('#sqm-quit').forEach(b=>{b.onclick=async()=>{if(!confirm('Give up coach access to '+pvSqName(c)+'?'))return;await sqFb(c+'/coaches/'+au.uid,au,{method:'DELETE'}).catch(()=>{});sqRoleSet(c,'athlete');re();};});
 }
-/* one line per squad on the calendar: your role, change it, owner tools */
 function calSqBarHtml(){
   const on=_wktCtx?[_wktCtx]:[];if(!on.length)return '';   // 21 Nov: role line for the squad being planned
   return '<div style="display:flex;flex-direction:column;gap:3px;margin:-2px 0 8px;font-size:11px;color:var(--muted);">'+on.map(c=>{
     const a=_sqAcc[c],r=sqRole(c);let you;
     if(r==='coach'){you=!a?'Coach (checking…)':a.me?'<b style="color:#6a3fb0;">Coach (owner)</b>':a.coach?'<b style="color:#6a3fb0;">Coach</b>':a.pending?'Coach access requested - athlete view until approved':'Coach - no access yet';}
     else if(r==='athlete')you='Athlete';else you='Role not set';
-    const nReq=a&&a.me?Object.keys(a.reqs||{}).length:0;
+    const nReq=a&&a.coach?Object.keys(a.reqs||{}).length:0;
     return '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'+pvMarker(pvCol(c),7)+'<span style="font-weight:700;color:var(--text);">'+_secEsc(pvSqName(c))+'</span><span>You: '+you+'</span>'
       +'<a href="#" data-sqrole="'+c+'" style="color:var(--b);">'+(r&&r!=='later'?'Change role':'Set role')+'</a>'
       +(r==='coach'&&a&&!a.me&&!a.coach?'<a href="#" data-sqreq="'+c+'" style="color:var(--b);">'+(a.pending?'Check again':'Request coach access')+'</a>':'')
-      +(a&&a.me?'<a href="#" data-sqman="'+c+'" style="color:'+(nReq?'#e67e22':'var(--b)')+';font-weight:'+(nReq?'800':'400')+';">'+(nReq?nReq+' coach request'+(nReq===1?'':'s')+' - review':'Manage coaches')+'</a>':'')
-      +(a&&a.coach&&!a.me&&r==='coach'?'<a href="#" data-sqman="'+c+'" style="color:var(--b);">Give up coach access</a>':'')
+      +'<a href="#" data-sqman="'+c+'" style="color:'+(nReq?'#e67e22':'var(--b)')+';font-weight:'+(nReq?'800':'400')+';">'+(nReq?nReq+' coach request'+(nReq===1?'':'s')+' - review':'Manage squad')+'</a>'
       +'</div>';}).join('')+'</div>';
 }
 function calSqBarWire(el){
@@ -20620,6 +20691,7 @@ document.addEventListener('click',()=>{document.getElementById('viewmenu').class
 document.getElementById('paneorderbtn').onclick=()=>{document.getElementById('viewmenu').classList.remove('open');paneOrderOpen();};
 document.getElementById('summarybtn').onclick=showSummaryModal;
 document.getElementById('aboutbtn').onclick=showAboutModal;
+document.getElementById('squadsbtn').onclick=()=>window.openSquads();
 document.getElementById('planbtn').onclick=()=>showPlanModal();
 document.getElementById('gdrivebtn').onclick=handleDriveBtnTap;
 function updateDriveBtn(){
