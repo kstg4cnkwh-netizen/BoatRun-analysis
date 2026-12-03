@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_10">
+<meta name="br-build" content="Analyser_261203_11">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4436,47 +4436,74 @@ window.startSectorCreate=function(editId){
   toast('Click the sector start on the track',4000);
 };
 /* 3 Dec: scanning Drive sessions for sector times.
-   - a bar at the bottom shows what is happening (count, found, Stop)
+   - a bar at the bottom shows progress (count, found, queued, Stop)
    - 4 sessions are downloaded at a time
-   - each session's area is remembered (br_sess_bbox), so later scans skip sessions
-     rowed somewhere else without downloading them again */
-const SESS_BBOX_LS='br_sess_bbox';
-let _scanStop=false;
+   - each session's area is remembered (br_sess_bbox): sessions rowed somewhere else are skipped
+   - which sessions each sector has been scanned against is remembered (br_sec_scanned),
+     so a scan only looks at new sessions, and SCAN greys out when there are none
+   - scans started while one is running are queued and run together next */
+const SESS_BBOX_LS='br_sess_bbox',SEC_SCANNED_LS='br_sec_scanned';
+let _scanStop=false,_scanQ=[];
 function sessBboxGet(){try{return JSON.parse(localStorage.getItem(SESS_BBOX_LS)||'{}')||{};}catch(e){return {};}}
 function sessBboxOf(tr){let a=90,b=180,c=-90,d=-180,n=0;(tr||[]).forEach(p=>{if(p&&p.lat!=null&&p.lon!=null){n++;if(p.lat<a)a=p.lat;if(p.lat>c)c=p.lat;if(p.lon<b)b=p.lon;if(p.lon>d)d=p.lon;}});return n>1?[+a.toFixed(4),+b.toFixed(4),+c.toFixed(4),+d.toFixed(4)]:0;}
-/* could this session have rowed this sector? (its start within 2 km of where the session went) */
+/* could this session have rowed this sector? (its start within ~2 km of where the session went) */
 function sessCouldHit(bb,sec){
   if(bb===0)return false;if(!bb)return true;
   try{const st=sectorLatLon(sec.ref[0][0],sec.ref[0][1],sec.origin),m=0.02;return st[0]>=bb[0]-m&&st[0]<=bb[2]+m&&st[1]>=bb[1]-m*1.3&&st[1]<=bb[3]+m*1.3;}catch(e){return true;}
+}
+/* a sector's scan record resets when its line changes */
+function secScanSig(s){return String(s.rev||0)+'|'+Math.round(+s.distance||0)+'|'+(Array.isArray(s.ref)?s.ref.length:0);}
+function secScannedGet(){try{return JSON.parse(localStorage.getItem(SEC_SCANNED_LS)||'{}')||{};}catch(e){return {};}}
+function secScannedSave(M){try{localStorage.setItem(SEC_SCANNED_LS,JSON.stringify(M));}catch(e){}}
+function secScannedSet(M,s){const k=secScanSig(s);if(!M[s.id]||M[s.id].k!==k)M[s.id]={k,f:{}};return M[s.id].f;}
+function scanFilesCached(){const l=AnalyserDrive.cachedList&&AnalyserDrive.cachedList('RowSess_');return l?l.filter(f=>!_sumParseFn(f.name).erg):null;}
+/* sessions not yet scanned for this sector (null = not known yet, e.g. Drive not listed) */
+function secUnscanned(s,files){
+  files=files||scanFilesCached();if(!files)return null;
+  const M=secScannedGet(),m=M[s.id],done=m&&m.k===secScanSig(s)?m.f:{},BB=sessBboxGet();
+  return files.filter(f=>!done[f.id]&&sessCouldHit(BB[f.id],s)).length;
 }
 function scanBar(html,done){
   let el=document.getElementById('_scanbar');
   if(!el){el=document.createElement('div');el.id='_scanbar';el.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9800;background:#111827;color:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 6px 24px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px;min-width:300px;max-width:92vw;font-size:13px;';document.body.appendChild(el);}
   el.innerHTML='<div style="flex:1;min-width:0;">'+html+'</div>'+(done?'<button id="_scanbar_x" style="background:transparent;border:1px solid #555;color:#fff;border-radius:8px;padding:5px 10px;cursor:pointer;font-weight:700;">OK</button>':'<button id="_scanbar_stop" style="background:transparent;border:1px solid #f87171;color:#f87171;border-radius:8px;padding:5px 10px;cursor:pointer;font-weight:700;">Stop</button>');
-  el.querySelector('#_scanbar_stop')?.addEventListener('click',()=>{_scanStop=true;});
+  el.querySelector('#_scanbar_stop')?.addEventListener('click',()=>{_scanStop=true;_scanQ=[];});
   el.querySelector('#_scanbar_x')?.addEventListener('click',()=>el.remove());
-  if(done){clearTimeout(scanBar._t);scanBar._t=setTimeout(()=>{try{el.remove();}catch(e){}},12000);}
+  clearTimeout(scanBar._t);if(done)scanBar._t=setTimeout(()=>{try{el.remove();}catch(e){}},12000);
 }
-async function runSectorScan(onlyId,pickIds){   // 30 Nov: pickIds = scan just these Drive sessions
+/* onlyId: one sector id, an array of ids, or null (all sectors). pickIds: just these Drive sessions. */
+async function runSectorScan(onlyId,pickIds){
   if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
-  if(_sectorScanBusy){toast('A scan is already running');return;}
   if(!AnalyserDrive.isSignedIn()){toast('Sign in to Google Drive to scan sessions');return;}
-  const targets=SECTORS_DB.filter(s=>!s.deleted&&s.origin&&Array.isArray(s.ref)&&s.ref.length>1&&(!onlyId||s.id===onlyId));
-  if(!targets.length){toast('No sectors saved');return;}
-  const what=onlyId?'"'+_secEsc(targets[0].name)+'"':targets.length+' sector'+(targets.length===1?'':'s');
+  if(_sectorScanBusy){   /* queue it */
+    if(!_scanQ.some(q=>JSON.stringify(q)===JSON.stringify({onlyId,pickIds:pickIds||null})))_scanQ.push({onlyId,pickIds:pickIds||null});
+    toast('Added to the scan queue ('+_scanQ.length+' waiting)',2500);return;
+  }
+  const ids=onlyId==null?null:[].concat(onlyId);
+  const targets=SECTORS_DB.filter(s=>!s.deleted&&s.origin&&Array.isArray(s.ref)&&s.ref.length>1&&(!ids||ids.includes(s.id)));
+  if(!targets.length){toast('No sectors to scan');return;}
+  const what=targets.length===1?'"'+_secEsc(targets[0].name)+'"':targets.length+' sectors';
   const lbl=document.getElementById('sectorlbl'), btn=document.getElementById('sectorScanBtn');
   const setP=t=>{if(lbl)lbl.textContent=t;if(btn)btn.textContent=t;};
-  const bar=(k,n,skip,found)=>'<b>Scanning sessions for '+what+'</b><div style="margin-top:6px;height:6px;border-radius:3px;background:#374151;overflow:hidden;"><div style="height:100%;width:'+(n?Math.round(k/n*100):0)+'%;background:#fc4c02;"></div></div><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">'+k+' / '+n+' sessions'+(skip?' · '+skip+' elsewhere skipped':'')+' · '+found+' time'+(found===1?'':'s')+' found</div>';
+  const qtxt=()=>_scanQ.length?' · '+_scanQ.length+' more queued':'';
+  const bar=(k,n,skip,found)=>'<b>Scanning sessions for '+what+'</b><div style="margin-top:6px;height:6px;border-radius:3px;background:#374151;overflow:hidden;"><div style="height:100%;width:'+(n?Math.round(k/n*100):0)+'%;background:#fc4c02;"></div></div><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">'+k+' / '+n+' new sessions'+(skip?' · '+skip+' already done or elsewhere':'')+' · '+found+' time'+(found===1?'':'s')+' found'+qtxt()+'</div>';
   _sectorScanBusy=true;_scanStop=false;if(btn)btn.disabled=true;
-  setP('Listing sessions…');scanBar('<b>Scanning sessions for '+what+'</b><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">Listing your Drive sessions…</div>');
+  setP('Listing sessions…');scanBar('<b>Scanning sessions for '+what+'</b><div style="margin-top:4px;color:#cbd5e1;font-size:12px;">Listing your Drive sessions…'+qtxt()+'</div>');
   const before={};
   SECTORS_DB.forEach(x=>{if(!x.deleted)before[x.id]={n:(x.results||[]).length,b:x.best?x.best.timeMs:null};});
   const count=()=>{let n=0;targets.forEach(x=>{const o=before[x.id];if(o)n+=Math.max(0,(x.results||[]).length-o.n);});return n;};
+  const finish=()=>{_sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}if(_scanQ.length&&!_scanStop){const Q=_scanQ;_scanQ=[];const one=Q.filter(q=>!q.pickIds);const all=one.some(q=>q.onlyId==null);const idsN=all?null:[...new Set(one.flatMap(q=>[].concat(q.onlyId)))];setTimeout(()=>{if(one.length)runSectorScan(idsN,null);Q.filter(q=>q.pickIds).forEach(q=>runSectorScan(q.onlyId,q.pickIds));},400);}};
   let files;
   try{files=(await AnalyserDrive.list()).filter(f=>/^RowSess_/.test(f.name)&&!_sumParseFn(f.name).erg&&(!pickIds||pickIds.includes(f.id)));}
-  catch(err){_sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}renderSectors();scanBar('Could not list your Drive sessions.',true);if(!driveAuthExpired(err))toast('Could not load sessions');return;}
-  const BB=sessBboxGet();let skipped=0;
-  const todo=files.filter(f=>{if(pickIds)return true;const ok=targets.some(t=>sessCouldHit(BB[f.id],t));if(!ok)skipped++;return ok;});
+  catch(err){finish();renderSectors();scanBar('Could not list your Drive sessions.',true);if(!driveAuthExpired(err))toast('Could not load sessions');return;}
+  const BB=sessBboxGet(),M=secScannedGet(),done=targets.map(t=>secScannedSet(M,t));
+  let skipped=0;
+  /* a session is needed if some target has not seen it and could have rowed there */
+  const todo=files.filter(f=>{
+    if(pickIds)return true;
+    let need=false;targets.forEach((t,i)=>{if(done[i][f.id])return;if(sessCouldHit(BB[f.id],t))need=true;else if(BB[f.id]!==undefined)done[i][f.id]=1;});
+    if(!need)skipped++;return need;
+  });
   let k=0,stopAuth=false;
   const one=async f=>{
     try{
@@ -4484,26 +4511,29 @@ async function runSectorScan(onlyId,pickIds){   // 30 Nov: pickIds = scan just t
       applySessionUnits(session);
       const conv=sessionToAnalyserFmt(session);
       BB[f.id]=sessBboxOf(conv.gpsTrace);
-      updateSectorsFromData(conv,nameFromFilename(f.name)||conv.name||f.name,f.id,onlyId||null);
+      updateSectorsFromData(conv,nameFromFilename(f.name)||conv.name||f.name,f.id,targets.length===1?targets[0].id:null);
+      done.forEach(d=>{d[f.id]=1;});
     }catch(err){if(driveAuthExpired(err))stopAuth=true;}
     k++;setP('Scanning '+k+'/'+todo.length+'…');scanBar(bar(k,todo.length,skipped,count()));
   };
   scanBar(bar(0,todo.length,skipped,0));
   for(let i=0;i<todo.length&&!_scanStop&&!stopAuth;i+=4){
     await Promise.all(todo.slice(i,i+4).map(one));
-    if(i%20===0){try{localStorage.setItem(SESS_BBOX_LS,JSON.stringify(BB));}catch(e){}}
+    if(i%20===0){try{localStorage.setItem(SESS_BBOX_LS,JSON.stringify(BB));}catch(e){}secScannedSave(M);}
   }
   try{localStorage.setItem(SESS_BBOX_LS,JSON.stringify(BB));}catch(e){}
+  secScannedSave(M);
   let newRes=0,newPB=0;
   SECTORS_DB.forEach(x=>{
     const o=before[x.id];if(!o||x.deleted)return;
     newRes+=Math.max(0,(x.results||[]).length-o.n);
     if(x.best&&(o.b==null||x.best.timeMs<o.b))newPB++;
   });
-  _sectorScanBusy=false;if(btn){btn.disabled=false;btn.textContent='Scan all';}
+  const stopped=_scanStop,more=_scanQ.length;
+  finish();
   if(newRes)saveSectors();
   renderSectors();try{renderStartSectors();}catch(e){}
-  scanBar('<b>'+(_scanStop?'Scan stopped':stopAuth?'Drive sign-in expired':'Scan complete')+'</b> · '+k+' session'+(k===1?'':'s')+' checked'+(skipped?' ('+skipped+' rowed elsewhere skipped)':'')+' · <b>'+newRes+' new time'+(newRes===1?'':'s')+'</b>'+(newPB?' · '+newPB+' new PB'+(newPB===1?'':'s'):''),true);
+  scanBar('<b>'+(stopped?'Scan stopped':stopAuth?'Drive sign-in expired':'Scan complete')+'</b> · '+what+' · '+k+' new session'+(k===1?'':'s')+' checked · <b>'+newRes+' new time'+(newRes===1?'':'s')+'</b>'+(newPB?' · <b>'+newPB+' new PB'+(newPB===1?'':'s')+'</b>':'')+(more&&!stopped?' · next scan starting\u2026':''),!(more&&!stopped));
 }
 window.scanAllSectors=function(){runSectorScan(null);};
 /* 30 Nov: pick one Drive session and scan it for every sector */
@@ -5342,6 +5372,7 @@ window.openSectorDetail=function(id,fromList){
       +'<button data-det="map" style="'+btn+'flex:0 0 72px;"><span style="font-size:22px;">\uD83D\uDCCD</span>MAP</button></div>';
     h+='<div style="display:flex;gap:8px;margin-bottom:10px;">'
       +'<button data-det="compare" style="'+btn+'">COMPARE</button>'
+      +(()=>{const u=secUnscanned(s);const off=u===0;return '<button data-det="scan" '+(off?'disabled title="All your Drive sessions have been scanned for this sector" ':'title="Look through your Drive sessions for times on this sector" ')+'style="'+btn+(off?'opacity:.4;cursor:default;':'')+'">'+(off?'SCANNED \u2713':'SCAN'+(u?' ('+u+')':''))+'</button>';})()
       +'<button data-det="share" style="'+btn+'">SHARE</button>'
       +(s.club||s.venue?'':'<button data-det="edit" style="'+btn+'">EDIT</button>')
       +'<button data-det="delete" style="'+btn+'color:#f54040;">'+(s.club||s.venue?'REMOVE FROM MY SECTORS':'DELETE')+'</button></div>';
@@ -5399,6 +5430,7 @@ window.openSectorDetail=function(id,fromList){
         const a=el.dataset.det;
         if(a==='map')window.showSectorOnMap(id);
         else if(a==='compare')window.openSectorCompare(id);
+        else if(a==='scan'){if(!el.disabled){runSectorScan(id);el.disabled=true;el.style.opacity='.4';el.textContent='QUEUED';}}
         else if(a==='share')window.shareSectors([id]);
         else if(a==='edit')window.editSector(id);
         else if(a==='useclub')window.clubSecUse(id);
@@ -6044,7 +6076,7 @@ async function vnAdd(v,cids){
   if(!got.length){toast('Could not load this venue');return;}
   saveSectors();try{renderStartSectors();}catch(e){}
   toast('Added '+got.length+' course'+(got.length===1?'':'s')+' · '+v.n,4000);vnDraw();
-  if(AnalyserDrive.isSignedIn())setTimeout(()=>{if(confirm('Look through your Drive sessions for times on '+(got.length===1?'this course':'these '+got.length+' courses')+'?'))runSectorScan(got.length===1?'venue_'+got[0]:null);},300);
+  if(AnalyserDrive.isSignedIn())setTimeout(()=>runSectorScan(got.map(c=>'venue_'+c)),300);   /* 3 Dec: scans straight away; adding more queues them */
 }
 async function vnShowVenue(v,fit){
   if(!_crsAMap)return;
@@ -6930,7 +6962,7 @@ function renderStartSectors(){
   const list=pro?SECTORS_DB.filter(x=>!x.deleted).sort((a,b)=>String(a.name).localeCompare(String(b.name))):[];
   let h='<div class="sz-lhd" style="margin-bottom:8px;">Sectors'+(pro?'<span style="display:flex;gap:6px;"><button class="hbtn" id="sz-sec-import" style="font-size:10px;">Import</button><button class="hbtn" id="sz-sec-draw" style="font-size:10px;">\u270E Draw</button></span>':'')+'</div>';
   h+=crsCardHtml();
-  if(pro&&list.length)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;"><button class="hbtn" id="sz-sec-scan" style="font-size:10px;" title="Look through your Drive sessions for times on your sectors">⟳ Scan for new times</button></span></div>';
+  if(pro&&list.length)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;">'+(()=>{const fl=scanFilesCached();const u=fl?list.reduce((n,x)=>n+(secUnscanned(x,fl)||0),0):null;const off=u===0;return '<button class="hbtn" id="sz-sec-scan" '+(off?'disabled ':'')+'style="font-size:10px;'+(off?'opacity:.4;cursor:default;':'')+'" title="'+(off?'Every sector has been checked against all your Drive sessions':'Look through your Drive sessions for new times and PBs on all your sectors')+'">'+(off?'All scanned \u2713':'\u27f3 Scan all for new PBs')+'</button>';})()+'</span></div>';
   if(!pro)h+='<div class="sz-loading">Sectors and courses are part of Pro: automatic timing, live PB racing and sector history.</div>';
   else if(!list.length)h+='<div class="sz-loading">No sectors yet. Browse venues above and ADD TO MY SECTORS, or tap \u270E Draw to draw your own on the map.</div>';
   else h+='<div class="sz-panelist" style="max-height:420px;overflow-y:auto;">'+list.map(secTileHtml).join('')+'</div>';
@@ -6939,7 +6971,7 @@ function renderStartSectors(){
   if(pro){
     document.getElementById('sz-sec-draw').onclick=()=>window.drawSector();
     document.getElementById('sz-sec-import').onclick=()=>window.importSectorsFile(renderStartSectors);
-    const sc=document.getElementById('sz-sec-scan');if(sc)sc.onclick=()=>runSectorScan(null);
+    const sc=document.getElementById('sz-sec-scan');if(sc&&!sc.disabled)sc.onclick=()=>runSectorScan(null);
   }
   document.getElementById('sz-crs-card').onclick=()=>window.openCourses();
   crsMiniDraw();
