@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_16">
+<meta name="br-build" content="Analyser_261203_17">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14756,21 +14756,22 @@ function _sumGroupHTML(title,groupKey,list,monthOff,weekOff){
 }
 function _sumRecordsCardsHTML(mode){
   const targets=[500,1000,2000,5000,10000];
-  let out=targets.map(d=>{
+  const dc=targets.map(d=>{
     const r=recSrc(mode)[d];
     const lbl=d>=1000?(d/1000)+'km':d+'m';
     const val=r?fmtRecordTime(r.timeMs):'—';
     const dateStr=r?fmtRecordDate(r.date)+(r.boat?' '+recBoatBadge(r.boat):''):'';
     return '<div class="card cb" style="cursor:'+(r&&(r.fileId||r.date)?'pointer':'default')+';" onclick="'+(r&&(r.fileId||r.date)?'window.loadRecordSession(\''+d+'\',\''+mode+'\');document.getElementById(\'_summary_modal\')?.remove();':'')+'"><div class="lbl">'+(r?'<button title="Exclude this result" onclick="event.stopPropagation();window.excludeRecord(\''+mode+'\',\''+d+'\')" style="float:right;margin:-4px -4px 0 0;background:none;border:0;color:var(--muted);font-size:14px;line-height:1;padding:2px 4px;cursor:pointer;">\u2715</button>':'')+lbl+'</div><div class="val">'+val+'</div>'+recPaceLine(r,d)+'<div class="sub">'+dateStr+'</div></div>';
-  }).join('');
+  });
   const durTargets=[{ms:1800000,lbl:'30 min'},{ms:3600000,lbl:'1 hour'},{ms:'max',lbl:'Longest session'}];
-  out+=durTargets.map(t=>{
+  const tc=durTargets.map(t=>{
     const r=recSrc(mode).dur&&recSrc(mode).dur[t.ms];
     const val=r?fmtRecordDist(r.distM,mode):'—';
     const dateStr=r?fmtRecordDate(r.date)+(r.boat?' '+recBoatBadge(r.boat):''):'';
     return '<div class="card cb" style="cursor:'+(r&&(r.fileId||r.date)?'pointer':'default')+';" onclick="'+(r&&(r.fileId||r.date)?'window.loadRecordDurationSession(\''+t.ms+'\',\''+mode+'\');document.getElementById(\'_summary_modal\')?.remove();':'')+'"><div class="lbl">'+(r?'<button title="Exclude this result" onclick="event.stopPropagation();window.excludeRecord(\''+mode+'\',\''+'dur'+t.ms+'\')" style="float:right;margin:-4px -4px 0 0;background:none;border:0;color:var(--muted);font-size:14px;line-height:1;padding:2px 4px;cursor:pointer;">\u2715</button>':'')+t.lbl+'</div><div class="val">'+val+'</div>'+recDurPaceLine(r,t.ms)+'<div class="sub">'+(t.ms==='max'&&r&&r.timeMs?fmtRecordTime(r.timeMs).replace(/\.\d$/,'')+' \u00b7 ':'')+dateStr+'</div></div>';
-  }).join('');
-  return out;
+  });
+  /* 3 Dec: 500m 1km 2km 5km 30min 10km 1hour longest */
+  return dc.slice(0,4).concat(tc.slice(0,1),dc.slice(4),tc.slice(1)).join('');
 }
 let _sumOffsets={onwater:{m:0,w:0},erg:{m:0,w:0},combined:{m:0,w:0}};
 // ══════════════════════════════════════════════════════════════════════════
