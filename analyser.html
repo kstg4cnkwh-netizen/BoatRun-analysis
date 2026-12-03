@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_23">
+<meta name="br-build" content="Analyser_261203_24">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14349,8 +14349,8 @@ function shareModal(opts) {
             show('<div style="font-size:14px;line-height:1.5;margin-bottom:14px;color:#c0392b;">Could not create the link: ' + esc((e && e.message) || e) + '</div><div style="display:flex;">' + btn('_shl_close', 'CLOSE', '#e5e5ea', '#000') + '</div>');
             return;
         }
-        const url = SHARE_PAGE + sid;
-        show('<div style="font-size:13px;line-height:1.5;color:#333;margin-bottom:8px;">Anyone with this link can open <b>' + esc(opts.name || 'this session') + '</b> in the BoatRun Analyser. No sign-in needed.</div>'
+        const url = opts.url ? opts.url(sid) : SHARE_PAGE + sid;   /* 3 Dec: opts.url / opts.blurb (workouts) */
+        show('<div style="font-size:13px;line-height:1.5;color:#333;margin-bottom:8px;">' + (opts.blurb || ('Anyone with this link can open <b>' + esc(opts.name || 'this session') + '</b> in the BoatRun Analyser. No sign-in needed.')) + '</div>'
             + '<input id="_shl_url" readonly value="' + esc(url) + '" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:13px;margin-bottom:12px;color:#000;background:#f7f7f9;-webkit-user-select:text;user-select:text;"/>'
             + '<div style="display:flex;gap:8px;margin-bottom:8px;">' + btn('_shl_share', 'SHARE', '#007aff') + btn('_shl_copy', 'COPY', '#1a5276') + '</div>'
             + '<div style="display:flex;gap:8px;">' + btn('_shl_stop', 'STOP SHARING', '#fff', '#c0392b', '1px solid #c0392b') + btn('_shl_close', 'CLOSE', '#e5e5ea', '#000') + '</div>');
@@ -16333,6 +16333,57 @@ function mergeWorkoutLists(a,b){
   return out;
 }
 function _wktSig(list){return JSON.stringify((list||[]).slice().sort((p,q)=>String(p.id).localeCompare(String(q.id))));}
+/* ── SHARE A WORKOUT (3 Dec) ──────────────────────────────────────────────
+   The workout goes on the BoatRun server (/shared, fmt 'w', kind 'wkt') and you get
+   a link: boatrun.au/workout.html?w=ID. Opening it in BoatRun (Metrics or the
+   Analyser) adds a copy to that person's workouts. Sector steps carry the sector's
+   line, so they map onto the same sector if the other person has it; otherwise they
+   become a distance step of the same length. */
+const WKT_SHARE_PAGE='https://boatrun.au/workout.html?w=';
+function wktShareSecs(w,secs){
+  const out={};
+  const walk=a=>(a||[]).forEach(s=>{if(!s)return;if(s.type==='repeat'){walk(s.steps);return;}
+    if(s.mode==='sector'&&s.sectorId!=null){const z=secs.find(x=>x&&String(x.id)===String(s.sectorId));if(z&&z.origin&&Array.isArray(z.ref))out[s.sectorId]={name:String(z.name||'Sector'),distance:Math.round(+z.distance||0),origin:z.origin,ref:z.ref};}});
+  walk(w&&w.steps);return out;
+}
+function wktSharePayload(w,secs,from){
+  const c=JSON.parse(JSON.stringify(w));['id','rev','ord','deleted','sq','squad'].forEach(k=>{delete c[k];});
+  return {v:1,kind:'wkt',from:String(from||'').slice(0,30),w:c,secs:wktShareSecs(w,secs)};
+}
+function wktShareId(txt){const s=String(txt||'').trim();const m=s.match(/[?&]w=([A-Za-z0-9]{8,24})/)||s.match(/^([A-Za-z0-9]{8,24})$/);return m?m[1]:null;}
+async function wktShareFetch(sid){
+  const r=await fetch(SHARE_DB+'/shared/'+sid+'.json');if(!r.ok)throw new Error('could not reach BoatRun ('+r.status+')');
+  const rec=await r.json();if(!rec)throw new Error('this workout is no longer shared');
+  const p=await shareUnpack(rec);if(!p||p.kind!=='wkt'||!p.w)throw new Error('that link is not a workout');
+  return p;
+}
+/* the shared workout as one of yours: sector steps matched to your sectors by their line */
+function wktFromShared(p,secs,same){
+  const w=JSON.parse(JSON.stringify(p.w));let lost=0;const map={};
+  Object.keys(p.secs||{}).forEach(id=>{const z=p.secs[id];const m=(secs||[]).find(x=>x&&!x.deleted&&x.origin&&Array.isArray(x.ref)&&x.ref.length>1&&(()=>{try{return same(x,z);}catch(e){return false;}})());map[id]=m?m.id:null;});
+  const walk=a=>(a||[]).forEach(s=>{if(!s)return;if(s.type==='repeat'){walk(s.steps);return;}
+    if(s.mode==='sector'){const to=map[s.sectorId];if(to!=null){s.sectorId=to;}else{lost++;const z=p.secs&&p.secs[s.sectorId];const d=Math.max(100,Math.round(+(z&&z.distance)||+s.value||+s.distValue||1000));s.mode='distance';s.value=d;s.distValue=d;delete s.sectorId;delete s.sectorName;}}});
+  walk(w.steps);
+  return {w,lost};
+}
+function shareWorkoutA(w){
+  shareModal({key:'wkt_'+w.id,name:w.name||'Workout',title:'Share workout',url:sid=>WKT_SHARE_PAGE+sid,
+    blurb:'Anyone with this link can add <b>'+_secEsc(w.name||'this workout')+'</b> to their workouts in BoatRun Metrics or the Analyser. Changes you make later are not sent - share again to update the link.',
+    signIn:()=>{try{handleDriveBtnTap();}catch(e){}},
+    build:async()=>({payload:wktSharePayload(w,SECTORS_DB||[],(typeof sqMyName==='function'?sqMyName():'')),fmt:'w'})});
+}
+async function wktImportSharedA(txt,after){
+  const sid=wktShareId(txt);if(!sid){toast('That is not a BoatRun workout link');return;}
+  let p;try{p=await wktShareFetch(sid);}catch(e){toast('Could not get the workout: '+((e&&e.message)||e),4500);return;}
+  const r=wktFromShared(p,SECTORS_DB||[],(a,b)=>clubSecSame(a,b)),w=r.w;
+  if(!confirm('Add the workout "'+(w.name||'Workout')+'"'+(p.from?' from '+p.from:'')+' to your workouts?'+(r.lost?'\n\n'+r.lost+' sector step'+(r.lost===1?' is':'s are')+' for a sector you don’t have, so '+(r.lost===1?'it becomes a distance':'they become distances')+' of the same length.':'')))return;
+  w.id=Date.now().toString();w.rev=Date.now();
+  if(WORKOUTS_DB.some(x=>x&&!x.deleted&&x.name===w.name))w.name=(w.name||'Workout')+(p.from?' ('+p.from+')':' (shared)');
+  WORKOUTS_DB.push(w);saveWorkoutsDB();
+  try{_wktVenueView=w.venue==='erg'?'erg':'water';}catch(e){}
+  toast('Added "'+w.name+'" to your workouts',4000);
+  if(typeof after==='function')after();
+}
 function saveWorkoutsDB(){
   if(_wktCtx){if(_sqStore)_sqStore.workouts=WORKOUTS_DB;sqSchedulePush();try{renderStartupCalendar();}catch{}return;}
   try{localStorage.setItem('br_workouts',JSON.stringify(WORKOUTS_DB));}catch{toast('Workouts not saved — storage error');}
@@ -16659,10 +16710,12 @@ window.showWorkoutsModal=function(opts){
         +(o?'<div class="wkt-actions" style="margin:8px 0 6px;">'
           +'<button class="wkt-btn save" data-a="edit" data-id="'+esc(w.id)+'">EDIT</button>'
           +'<button class="wkt-btn new-w" data-a="dup" data-id="'+esc(w.id)+'">COPY</button>'
+          +'<button class="wkt-btn new-w" data-a="wshare" data-id="'+esc(w.id)+'">SHARE</button>'
           +'<button class="wkt-btn del" data-a="wdel" data-id="'+esc(w.id)+'">DELETE</button></div>':'')
         +'</div></div>';
     });
-    h+='<button class="wkt-btn new-w" style="width:100%;margin-top:4px;'+(_wktVenueView==='erg'?'background:'+ERG+';color:#fff;':'')+'" data-a="new">+ NEW WORKOUT</button>';
+    h+='<button class="wkt-btn new-w" style="width:100%;margin-top:4px;'+(_wktVenueView==='erg'?'background:'+ERG+';color:#fff;':'')+'" data-a="new">+ NEW WORKOUT</button>'
+      +'<button class="wkt-btn" style="width:100%;margin-top:6px;background:#fff;color:#1a5276;border:1px solid #c0d4e0;" data-a="wlink">Add from a shared link</button>';
     panel.innerHTML=h;
   };
 
@@ -17033,6 +17086,8 @@ window.showWorkoutsModal=function(opts){
     if(a==='wup'||a==='wdn'){moveWorkout(b.dataset.id,a==='wup'?-1:1);renderList();return;}
     if(a==='new'){renderNew(_wktVenueView==='erg'?'erg':'water');return;}
     if(a==='newback'){renderList();return;}
+    if(a==='wlink'){const t=prompt('Paste the workout link:');if(t)wktImportSharedA(t,()=>renderList());return;}
+    if(a==='wshare'){const w=WORKOUTS_DB.find(x=>x.id===b.dataset.id);if(w)shareWorkoutA(w);return;}
     if(a==='edit'||a==='dup'||a==='wdel'){
       const i=WORKOUTS_DB.findIndex(w=>w.id===b.dataset.id);if(i<0)return;
       const w=WORKOUTS_DB[i];
@@ -23125,6 +23180,9 @@ loadAnVidDir();
   // Shared link:  analyser.html?s=ID  ->  read-only copy, no sign-in needed
   const shareId=(new URLSearchParams(location.search).get('s')||'').replace(/[^A-Za-z0-9]/g,'');
   if(shareId){ openSharedSession(shareId); return; }
+  /* 3 Dec: analyser.html?w=ID - a shared workout */
+  const wktId=(new URLSearchParams(location.search).get('w')||'').replace(/[^A-Za-z0-9]/g,'');
+  if(wktId){ setTimeout(()=>wktImportSharedA(wktId,()=>{try{window.showWorkoutsModal();}catch(e){}}),1500); }
   const xfer=localStorage.getItem('scull_xfer_session');
   if(xfer){
     try{
