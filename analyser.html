@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_01">
+<meta name="br-build" content="Analyser_261204_02">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15461,46 +15461,56 @@ function brShFind(sessions, opts) {
     return out;
   };
   const score = (cl, step) => {
-    const nb = Math.ceil(cl.len / BIN) + 1, cnt = new Int16Array(nb), all = [];
+    const nb = Math.ceil(cl.len / BIN) + 1, cnt = new Int16Array(nb), pc = new Int16Array(nb), all = [];
     ses.forEach((x, si) => {
       const ps = passesOf(cl, x, step), cov = new Uint8Array(nb);
-      ps.forEach(p => { for (let b = Math.max(0, Math.floor(p.s0 / BIN)); b <= Math.min(nb - 1, Math.floor(p.s1 / BIN)); b++) cov[b] = 1; });
+      ps.forEach(p => { for (let b = Math.max(0, Math.floor(p.s0 / BIN)); b <= Math.min(nb - 1, Math.floor(p.s1 / BIN)); b++) { cov[b] = 1; pc[b]++; } });
       for (let b = 0; b < nb; b++) cnt[b] += cov[b];
       all.push(ps);
     });
-    let m = 0; for (let b = 0; b < nb; b++) if (cnt[b] > m) m = cnt[b];
-    if (m < 2) return null;
-    const block = th => { let bA = -1, bB = -1, s = -1; for (let b = 0; b <= nb; b++) { if (b < nb && cnt[b] >= th) { if (s < 0) s = b; } else if (s >= 0) { if (b - s > bB - bA) { bA = s; bB = b; } s = -1; } } return [bA, bB]; };
-    const [rA, rB] = block(2), [mA, mB] = block(m);
-    return { m, sc: m * 1e7 + (mB - mA) * BIN + (rB - rA), lo: rA * BIN, hi: rB * BIN, bestA: mA * BIN, bestB: mB * BIN, all, cnt };
+    let m = 0, mp = 0; for (let b = 0; b < nb; b++) { if (cnt[b] > m) m = cnt[b]; if (pc[b] > mp) mp = pc[b]; }
+    if (mp < 2) return null;
+    const block = (th, A) => { A = A || cnt; let bA = -1, bB = -1, s = -1; for (let b = 0; b <= nb; b++) { if (b < nb && A[b] >= th) { if (s < 0) s = b; } else if (s >= 0) { if (b - s > bB - bA) { bA = s; bB = b; } s = -1; } } return [bA, bB]; };
+    const [rA, rB] = block(2, pc), [mA, mB] = block(m);
+    return { m, sc: m * 1e7 + mp * 1e5 + (mB - mA) * BIN + (rB - rA), lo: rA * BIN, hi: rB * BIN, bestA: mA * BIN, bestB: mB * BIN, all, cnt };
   };
   let best = null;
   for (let r = 0; r < Math.min(2, ses.length); r++) {
     runsOf(ses[r]).slice(0, 14).forEach(run => { const cl = mkCL(run), s = score(cl, 4); if (s && (!best || s.sc > best.s.sc)) best = { cl, s }; });
   }
   if (!best) return null;
-  const cl = best.cl, S = score(cl, 1);
-  if (!S) return null;
-  const pieces = [];
-  S.all.forEach((ps, si) => {
-    let n = 0;
-    ps.forEach(p => {
-      if (Math.min(p.s1, S.hi) - Math.max(p.s0, S.lo) < 100) return;
-      /* time at a distance: first time the boat reaches it */
-      const T = []; let mx = -1e9; p.pts.forEach(q => { if (q[1] > mx) { mx = q[1]; T.push(q); } });
-      pieces.push({ key: ses[si].key, si, n: ++n, s0: p.s0, s1: p.s1, T, strokes: ses[si].strokes || [] });
+  const build = cl => {
+    const S = score(cl, 1); if (!S) return null;
+    const pieces = [];
+    S.all.forEach((ps, si) => {
+      let n = 0;
+      ps.forEach(p => {
+        if (Math.min(p.s1, S.hi) - Math.max(p.s0, S.lo) < 100) return;
+        /* time at a distance: first time the boat reaches it */
+        const T = []; let mx = -1e9; p.pts.forEach(q => { if (q[1] > mx) { mx = q[1]; T.push(q); } });
+        pieces.push({ key: ses[si].key, si, n: ++n, s0: p.s0, s1: p.s1, T, strokes: ses[si].strokes || [] });
+      });
     });
-  });
-  const secs = [];
-  (opts.sectors || []).forEach(z => {
-    if (!z || !z.a || !z.b) return;
-    const A = XY(z.a[0], z.a[1]), B = XY(z.b[0], z.b[1]), pa = proj(cl, A[0], A[1]), pb = proj(cl, B[0], B[1]);
-    if (!pa || !pb || pb.s - pa.s < 50) return;
-    if (Math.min(pb.s, S.hi) - Math.max(pa.s, S.lo) < 50) return;
-    secs.push({ id: z.id, name: z.name, a: pa.s, b: pb.s, len: z.len || Math.round(pb.s - pa.s) });
-  });
-  secs.sort((p, q) => (p.b - p.a) - (q.b - q.a));
-  return { lat0, lon0, LL, XY, cl: cl.pts.map(q => { const l = LL(q.x, q.y); return { lat: l[0], lon: l[1], s: q.s }; }), len: cl.len, lo: S.lo, hi: S.hi, bestA: S.bestA, bestB: S.bestB, m: S.m, n: ses.length, cnt: Array.from(S.cnt), bin: BIN, pieces, secs };
+    if (pieces.length < 2) return null;
+    const secs = [];
+    (opts.sectors || []).forEach(z => {
+      if (!z || !z.a || !z.b) return;
+      const A = XY(z.a[0], z.a[1]), B = XY(z.b[0], z.b[1]), pa = proj(cl, A[0], A[1]), pb = proj(cl, B[0], B[1]);
+      if (!pa || !pb || pb.s - pa.s < 50) return;
+      if (Math.min(pb.s, S.hi) - Math.max(pa.s, S.lo) < 50) return;
+      secs.push({ id: z.id, name: z.name, a: pa.s, b: pb.s, len: z.len || Math.round(pb.s - pa.s) });
+    });
+    secs.sort((p, q) => (p.b - p.a) - (q.b - q.a));
+    /* which way: compass heading from the start of the shared water to its end */
+    const at = s => { const P = cl.pts; let i = 0; while (i < P.length - 1 && P[i + 1].s < s) i++; return P[i]; };
+    const p0 = at(S.lo), p1 = at(S.hi), brg = (Math.atan2(p1.x - p0.x, p1.y - p0.y) * 180 / Math.PI + 360) % 360;
+    const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(brg / 45) % 8];
+    return { lat0, lon0, LL, XY, cl: cl.pts.map(q => { const l = LL(q.x, q.y); return { lat: l[0], lon: l[1], s: q.s }; }), len: cl.len, lo: S.lo, hi: S.hi, bestA: S.bestA, bestB: S.bestB, m: S.m, n: ses.length, bin: BIN, pieces, secs, brg, dir };
+  };
+  const fwd = build(best.cl), bwd = build(mkCL(best.cl.pts.slice().reverse().map(q => [q.x, q.y])));
+  const dirs = [fwd, bwd].filter(Boolean).sort((p, q) => q.pieces.length - p.pieces.length);
+  if (!dirs.length) return null;
+  const res = dirs[0]; res.dirs = dirs; return res;
 }
 /* time (ms) a piece reaches distance s along the centreline, or null if it doesn't */
 function brShT(pc, s) {
@@ -15543,8 +15553,8 @@ function acShEnsure(){
     const ses=on.map((x,k)=>({key:String(c.S.indexOf(x)),gps:x.tr.map(p=>({t:p.t,lat:p.lat,lon:p.lon})),strokes:((x.s.d&&x.s.d.strokes)||[]).filter(z=>z&&z.ms!=null).map(z=>({t:z.ms,rate:z.rate}))}));
     const secs=(typeof SECTORS_DB!=='undefined'?SECTORS_DB:[]).filter(z=>z&&!z.deleted&&Array.isArray(z.ref)&&z.ref.length>1&&z.origin).map(z=>{const a=z.ref[0],b=z.ref[z.ref.length-1];return {id:z.id,name:z.name,a:sectorLatLon(a[0],a[1],z.origin),b:sectorLatLon(b[0],b[1],z.origin),len:z.distance};});
     let res=null;try{res=brShFind(ses,{W:110,sectors:secs});}catch(e){console.warn(e);}
-    if(res)res.pieces.forEach(pc=>{pc.pace=brShPace(pc,res.lo,res.hi);pc.x=c.S[+pc.key];});
-    c.sh={key,res};
+    if(res)res.dirs.forEach(d=>d.pieces.forEach(pc=>{pc.pace=brShPace(pc,d.lo,d.hi);pc.x=c.S[+pc.key];}));
+    c.sh={key,res,dirs:res?res.dirs:[],di:0};
     if(res&&(!c.sec||c.shMode)){const z=res.secs[0];acShApply(z?z.a:res.bestA,z?z.b:res.bestB);}
     else acRenderRes();
   },30);
@@ -15604,9 +15614,10 @@ function acShHtml(){
       +'<canvas data-shstrip="'+i+'" style="flex:1;min-width:0;height:30px;border-radius:5px;touch-action:none;cursor:ew-resize;"></canvas>'
       +'<button type="button" data-shpick="'+i+'" style="width:240px;flex:none;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;font:inherit;">'+stat+'</button></div>';
   }).join('');
+  const dirs=sh.dirs.length>1?'<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><span style="font-size:11px;color:var(--muted);align-self:center;">Direction</span>'+sh.dirs.map((d,i)=>chip(i===sh.di,'Heading '+d.dir+' \u00b7 '+d.pieces.length+' passes','data-shdir="'+i+'"')).join('')+'</div>':'';
   return '<div style="padding:8px 10px;border-radius:10px;background:var(--s2);margin-bottom:10px;">'
     +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:12px;font-weight:800;">SHARED WATER</span><span style="font-size:11px;color:var(--muted);">'+R.n+' sessions · '+R.pieces.length+' passes · '+(R.hi-R.lo>=1000?((R.hi-R.lo)/1000).toFixed(1)+' km':Math.round(R.hi-R.lo)+' m')+' · drag across the charts to pick a stretch</span><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">'+chips+'</span></div>'
-    +'<div id="_ac_shsel" style="font-size:12px;font-weight:700;margin-top:6px;color:#7fb8ff;">'+acShSelTxt()+'</div>'
+    +dirs+'<div id="_ac_shsel" style="font-size:12px;font-weight:700;margin-top:6px;color:#7fb8ff;">'+acShSelTxt()+'</div>'
     +rows
     +'<div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px;"><span><span style="display:inline-block;width:12px;height:9px;background:rgba(255,122,47,.45);vertical-align:middle;margin-right:4px;"></span>Sector</span><span><span style="display:inline-block;width:12px;height:9px;background:rgba(30,136,229,.5);vertical-align:middle;margin-right:4px;"></span>Chosen stretch</span><span>Higher = faster · tap a row to add or remove it</span></div></div>';
 }
@@ -15614,6 +15625,7 @@ function acShSelTxt(){const c=_ac,R=c.sh&&c.sh.res;if(!R||!c.shMode)return 'No s
 function acShWire(el){
   const c=_ac,R=c&&c.sh&&c.sh.res;if(!R)return;
   el.querySelectorAll('[data-shsec]').forEach(b=>b.onclick=()=>{const z=R.secs[+b.dataset.shsec];acShApply(z.a,z.b);});
+  el.querySelectorAll('[data-shdir]').forEach(b=>b.onclick=()=>{const sh=c.sh;sh.di=+b.dataset.shdir;sh.res=sh.dirs[sh.di];const z=sh.res.secs[0];acShApply(z?z.a:sh.res.bestA,z?z.b:sh.res.bestB);});
   el.querySelectorAll('[data-shall]').forEach(b=>b.onclick=()=>acShApply(R.lo,R.hi));
   el.querySelectorAll('[data-shbest]').forEach(b=>b.onclick=()=>acShApply(R.bestA,R.bestB));
   el.querySelectorAll('[data-shpick]').forEach(b=>b.onclick=()=>{
