@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261203_24">
+<meta name="br-build" content="Analyser_261203_25">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16382,7 +16382,7 @@ async function wktImportSharedA(txt,after){
   WORKOUTS_DB.push(w);saveWorkoutsDB();
   try{_wktVenueView=w.venue==='erg'?'erg':'water';}catch(e){}
   toast('Added "'+w.name+'" to your workouts',4000);
-  if(typeof after==='function')after();
+  if(typeof after==='function')after(w.id);
 }
 function saveWorkoutsDB(){
   if(_wktCtx){if(_sqStore)_sqStore.workouts=WORKOUTS_DB;sqSchedulePush();try{renderStartupCalendar();}catch{}return;}
@@ -16779,6 +16779,7 @@ window.showWorkoutsModal=function(opts){
       +(newVenue==='water'?qi('race','Race Plan','Target pace and rate for each split, ahead/behind live'):'')
       +(newVenue==='water'&&WKT_SECTOR_ON?qi('sector','Race a Sector','A saved sector, standing or running start'):'')
       +qi('custom','Custom','Build it step by step')
+      +qi('link','From a shared link','Paste a BoatRun workout link someone sent you')
       +'<div class="wkt-actions" style="margin-top:8px;"><button class="wkt-btn del" data-a="'+(opts.newVenue?'close':'newback')+'">CANCEL</button></div>';
   };
   const renderNewErg=()=>renderNew('erg');
@@ -16952,7 +16953,9 @@ window.showWorkoutsModal=function(opts){
   };
   const render=()=>{if(quick)renderQuick();else if(edit)renderEdit();else renderList();};
   /* Details: read-only view of one planned workout, with EDIT (where allowed) or CLOSE. */
+  let _detW=null;
   const renderDetails=w=>{
+    _detW=w;
     const canEdit=opts.viewW?!!opts.list:(_wktCtx?sqCanEdit():true);
     panel.innerHTML=hdr(esc(_wktDispName(w))+(isErgW(w)?'<span class="erg-badge">ERG</span>':''))
       +(w.note?'<div style="white-space:pre-wrap;font-size:13px;color:#333;background:#fff8dc;border-left:3px solid #f1c40f;border-radius:6px;padding:8px 10px;margin:0 0 8px;">'+esc(w.note)+'</div>':'')
@@ -16960,6 +16963,7 @@ window.showWorkoutsModal=function(opts){
       +'<div class="wkt-actions" style="margin-top:8px;">'
       +(canEdit?'<button class="wkt-btn save" data-a="detedit" data-id="'+esc(w.id)+'">EDIT</button>'
         +'<button class="wkt-btn del" data-a="detdel" data-id="'+esc(w.id)+'">DELETE</button>':'')
+      +'<button class="wkt-btn new-w" data-a="detshare">SHARE</button>'
       +'<button class="wkt-btn del" data-a="close">CLOSE</button></div>';
   };
 
@@ -17026,6 +17030,7 @@ window.showWorkoutsModal=function(opts){
   panel.onclick=e=>{
     const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
     const a=b.dataset.a, p=b.dataset.p, d=+b.dataset.d||0;
+    if(a==='detshare'){if(_detW)shareWorkoutA(_detW);return;}   /* 3 Dec */
     if(a==='detedit'){
       const w0=_mDB().find(x=>x&&x.id===b.dataset.id&&!x.deleted);if(!w0)return;
       opts.editId=w0.id;
@@ -17053,6 +17058,7 @@ window.showWorkoutsModal=function(opts){
       const L=_aSecList();if(!L.length){toast('No saved sectors yet \u2014 make one from a session first');return;}
       quick=qNew('sector','water');quick.sectorId=L[0].id;quick.standing=true;renderQuick();return;
     }
+    if(a==='quick'&&b.dataset.m==='link'){const t=prompt('Paste the workout link:');if(!t)return;wktImportSharedA(t,id=>{if(opts.onSaved){overlay.remove();try{opts.onSaved(id);}catch(e){}}else{openId=id;renderList();}});return;}   /* 3 Dec */
     if(a==='quick'){quick=qNew(b.dataset.m,newVenue);renderQuick();return;}
     if(quick){
       if(a==='qcancel'){const v=quick.venue;quick=null;renderNew(v);return;}
