@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_17">
+<meta name="br-build" content="Analyser_261204_20">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23933,7 +23933,7 @@ window.rvOpenExport=function(){
    Works for erg sessions too (PM5 force curve, drawn over the drive). ══ */
 (function(){
 const K=window._rvKit||{};
-const SV_ACC='#FF5A3C', SV_PACE='#2F9BFF', SV_RATE='#FFA726', SV_AVG='rgba(255,255,255,.55)';
+const SV_ACC='#FF5A3C', SV_PACE='#2F9BFF', SV_RATE='#FFA726', SV_HR='#FF5D8F', SV_AVG='rgba(255,255,255,.55)';
 /* 26 Nov: section names typed in the replay, per pinned section, kept while it stays pinned. */
 const SV_NAMES=new WeakMap();
 function svBis(arr,v){let lo=0,hi=arr.length-1;if(v<=arr[0])return 0;if(v>=arr[hi])return hi;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m]<=v)lo=m;else hi=m;}return lo;}
@@ -23957,8 +23957,13 @@ function svSec(strokesIn,color,label,FORCE){
   const okP=s=>s.pace>50&&s.pace<500, okR=s=>s.rate>5&&s.rate<60;
   const fill=a=>{let f=a.find(v=>v!=null);for(let i=0;i<a.length;i++){if(a[i]==null)a[i]=f;else f=a[i];}return a;};
   const pace=fill(strokes.map(s=>okP(s)?s.pace:null)), rate=fill(strokes.map(s=>okR(s)?s.rate:null));
+  const len=strokes.map(s=>(s.drivelength>0.4&&s.drivelength<2.5)?s.drivelength:null);   /* 4 Dec: erg stroke length */
+  const lv=len.filter(v=>v!=null),avgLen=lv.length?lv.reduce((p,q)=>p+q,0)/lv.length:null;
+  const hr=strokes.map(s=>{let b=null;try{b=typeof nearestHRAt==='function'?nearestHRAt(s.ms):null;}catch(e){}return (b>40&&b<220)?b:null;});
+  const hasH=hr.some(v=>v!=null);if(hasH)fill(hr);
   const df=strokes.map(s=>FORCE?1:((s.curveDriveFrac>0.15&&s.curveDriveFrac<0.85)?s.curveDriveFrac:null));
-  return {strokes,n,per,drw,avg,pace,rate,df,color,label};
+  const dist=strokes.map(s=>isFinite(s.dist)?+s.dist:null),hasD=dist.filter(v=>v!=null).length>1;if(hasD)fill(dist);
+  return {strokes,n,per,drw,avg,pace,rate,len,avgLen,hr,hasH,dist,hasD,df,color,label};
 }
 /* multi = true: every pinned section stacked. Strokes are synced: stroke k of
    every section starts together, each draws at its own speed, and the next
@@ -23990,7 +23995,7 @@ function svPrep(multi){
   const date=st&&!isNaN(st)?st.toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}):'';
   const one=secs[0];
   return {secs,multi:secs.length>1,K,stepT,stepD,span:acc,lo,hi,FORCE,
-    pace:one.pace,rate:one.rate,hasP:!multi&&one.pace.some(v=>v!=null),hasR:!multi&&one.rate.some(v=>v!=null),
+    pace:one.pace,rate:one.rate,hasP:!multi&&one.pace.some(v=>v!=null),hasR:!multi&&one.rate.some(v=>v!=null),hasH:!multi&&one.hasH,
     n:K,label:ses.label||'Session',date};
 }
 function svLayout(W,H,D){
@@ -24002,7 +24007,7 @@ function svLayout(W,H,D){
     const avail=H-hdrH-m*1.4,ch=Math.min(avail,maxC),y=hdrH+m*0.4+(avail-ch)/2;
     return {mn,m,hdrH,rowH,strip:null,curve:{x:m,y,w:cw,h:ch}};
   }
-  const hdrH=Math.round(mn*0.17),stripH=Math.round(Math.min(H*(H>W?0.22:0.24),cw*0.45));
+  const hdrH=Math.round(mn*(H>W*1.05?0.27:0.17)),stripH=Math.round(Math.min(H*(H>W?0.22:0.24),cw*0.45)*(D&&D.hasH?1.35:1));
   const avail=H-hdrH-m*0.4-m*2-stripH,ch=Math.min(avail,maxC),y=hdrH+m*0.4+(avail-ch)/2;
   const curve={x:m,y,w:cw,h:ch};
   const strip={x:m,y:y+ch+m,w:cw,h:stripH};
@@ -24026,13 +24031,21 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   const fL=Math.round(mn*0.021);
   if(!D.multi){
     const x=D.secs[0],i=st[0].i;
-    const cols=[['PACE '+paceULabel()+(_cwS()?' (WATER)':''),x.pace[i]!=null?fmtPaceU(x.pace[i]):'—',SV_PACE],['RATE',x.rate[i]!=null?Math.round(x.rate[i]).toString():'—',SV_RATE],['STROKE',(i+1)+'/'+x.n,'#fff'],['TIME',fmtTime(Math.floor(t/1000)),'#fff']];
-    const cw=(W-2*lay.m)/4,vy0=lay.m+fT+fL+lay.m*0.6;
-    /* 4 Dec: one size for all four numbers, small enough that the widest fits its column */
-    let fV=Math.round(mn*0.062);ctx.font='700 '+fV+'px '+F;
-    const wmax=Math.max(...cols.map(c=>ctx.measureText(c[1]).width));if(wmax>cw*0.9)fV=Math.floor(fV*cw*0.9/wmax);
-    const vy=vy0;
-    cols.forEach((c,j)=>{const xx=lay.m+j*cw;ctx.font='700 '+fL+'px '+F;ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(c[0],xx,vy);ctx.font='700 '+fV+'px '+F;ctx.fillStyle=c[2];ctx.fillText(c[1],xx,vy+fV*1.02);});
+    /* 4 Dec: portrait - pace, rate, HR on top and stroke, time, distance below; landscape - one row;
+       square - one row without the stroke number. Pace in whole seconds. */
+    const P=['PACE '+paceULabel()+(_cwS()?' (WATER)':''),x.pace[i]!=null?fmtPaceU(Math.round(x.pace[i]),true):'—',SV_PACE],
+      Rt=['RATE',x.rate[i]!=null?Math.round(x.rate[i]).toString():'—',SV_RATE],
+      Hr=x.hasH?['HR',x.hr[i]!=null?Math.round(x.hr[i])+'':'—',SV_HR]:null,
+      Sn=['STROKE',(i+1)+'/'+x.n,'#fff'],Tm=['TIME',fmtTime(Math.floor(t/1000)),'#fff'],
+      Ds=x.hasD?['DISTANCE',Math.max(0,Math.round(x.dist[i]-x.dist[0]))+' m','#fff']:null;
+    const sq=Math.abs(W-H)<W*0.05,por=!sq&&H>W;
+    const rows=(por?[[P,Rt,Hr],[Sn,Tm,Ds]]:sq?[[P,Rt,Hr,Tm,Ds]]:[[P,Rt,Hr,Sn,Tm,Ds]]).map(r=>r.filter(Boolean));
+    const cwOf=r=>(W-2*lay.m)/r.length;
+    let fV=Math.round(mn*(por?0.075:0.062));ctx.font='700 '+fV+'px '+F;
+    rows.forEach(r=>{const cw=cwOf(r),wmax=Math.max(...r.map(c=>ctx.measureText(c[1]).width));if(wmax>cw*0.9)fV=Math.min(fV,Math.floor(Math.round(mn*(por?0.075:0.062))*cw*0.9/wmax));});
+    const rowStep=fL+fV*1.25+lay.m*0.35;
+    rows.forEach((r,ri)=>{const cw=cwOf(r),vy=lay.m+fT+fL+lay.m*0.6+ri*rowStep;
+      r.forEach((c,j)=>{const xx=lay.m+j*cw;ctx.font='700 '+fL+'px '+F;ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(c[0],xx,vy);ctx.font='700 '+fV+'px '+F;ctx.fillStyle=c[2];ctx.fillText(c[1],xx,vy+fV*1.02);});});
   }else{
     /* one row per section: name, pace, rate, stroke */
     const cw=(W-2*lay.m)/4,y0=lay.m+fT+fL+lay.m*0.5,fV=Math.round(lay.rowH*0.62);
@@ -24062,6 +24075,12 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   ctx.lineWidth=1;ctx.textAlign='right';ctx.font='600 '+fA+'px '+F;
   for(let v=Math.ceil(D.lo/step)*step;v<=D.hi;v+=step){const y=Y(v);ctx.strokeStyle=v===0?'rgba(255,255,255,.45)':'rgba(255,255,255,.10)';ctx.beginPath();ctx.moveTo(px,y);ctx.lineTo(px+pw,y);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(String(v),px-8,y+fA*0.35);}
   ctx.textAlign='center';ctx.fillStyle='rgba(255,255,255,.7)';
+  /* 4 Dec: erg - handle travel along the bottom, from the section's average stroke length (fixed, not per stroke).
+     PM5 force samples are evenly spaced in handle travel, so the x axis is the drive length. */
+  {const AL=D.FORCE&&!D.multi?D.secs[0].avgLen:null;
+   if(AL){const st=AL>1.2?0.25:0.2;ctx.font='600 '+fA+'px '+F;
+     for(let v=0;v<=AL+1e-6;v+=st){const xx=X(v/AL);ctx.strokeStyle='rgba(255,255,255,.10)';ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,bot);ctx.stroke();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.beginPath();ctx.moveTo(xx,bot);ctx.lineTo(xx,bot+fA*0.5);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(v.toFixed(2).replace(/0$/,'')+(v===0?'':' m'),xx,bot+fA*1.6);}
+     const xe=X(1);ctx.strokeStyle='rgba(255,255,255,.6)';ctx.beginPath();ctx.moveTo(xe,bot);ctx.lineTo(xe,bot+fA*0.5);ctx.stroke();ctx.fillStyle='#fff';ctx.font='700 '+fA+'px '+F;ctx.textAlign='right';ctx.fillText('stroke length '+AL.toFixed(2)+' m (avg)',xe,bot-fA*0.6);ctx.textAlign='center';ctx.fillStyle='rgba(255,255,255,.7)';}}
   const path=(arr,upto)=>{const last=Math.max(1,Math.round(upto*(CURVE_POINTS-1)));ctx.beginPath();for(let q=0;q<=last;q++){const x=X(q/(CURVE_POINTS-1)),y=Y(arr[q]);q?ctx.lineTo(x,y):ctx.moveTo(x,y);}return last;};
   ctx.lineJoin='round';ctx.lineCap='round';
   const thin=Math.max(2,mn/(D.multi?380:420)), thick=Math.max(D.multi?4:5,mn/(D.multi?210:170));
@@ -24086,10 +24105,11 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   /* pace / rate strips over the section (single section only) */
   const S=lay.strip,x0=D.secs[0],i0=st[0].i;
   ctx.fillStyle='rgba(4,10,22,.80)';if(RR){RR(ctx,S.x,S.y,S.w,S.h,mn*0.03);ctx.fill();}else ctx.fillRect(S.x,S.y,S.w,S.h);
-  const spx=S.x+pad+axW,spw=S.w-2*pad-axW,stop=S.y+pad+fA*1.8,gap=fA*2.4,sbot=S.y+S.h-pad-fA*1.6,sh=(sbot-stop-gap)/2;
+  const spx=S.x+pad+axW,spw=S.w-2*pad-axW,stop=S.y+pad+fA*1.8,gap=fA*2.4,sbot=S.y+S.h-pad-fA*1.6,NR=(D.hasP?1:0)+(D.hasR?1:0)+(D.hasH?1:0)||1,sh=(sbot-stop-gap*(NR-1))/NR;
   ctx.font='700 '+fA+'px '+F;ctx.textAlign='left';
   ctx.fillStyle=SV_PACE;ctx.fillText('● Pace '+paceULabel(),S.x+pad,S.y+pad+fA);
   ctx.fillStyle=SV_RATE;ctx.fillText('● Rate spm',S.x+pad+ctx.measureText('● Pace '+paceULabel()+'    ').width,S.y+pad+fA);
+  if(D.hasH){ctx.fillStyle=SV_HR;ctx.fillText('● HR bpm',S.x+pad+ctx.measureText('● Pace '+paceULabel()+'    ● Rate spm    ').width,S.y+pad+fA);}
   const SX=tt=>spx+tt/D.span*spw;
   const strip=(arr,py,lo,hi,ticks,fmt,col)=>{
     const SY=v=>py+sh-((Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v))-lo)/((hi-lo)||1))*sh;
@@ -24104,8 +24124,11 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   /* 4 Dec: scaled to this video's pace and rate so the lines show the changes */
   const rng=(a,pad,step)=>{const v=a.filter(q=>q!=null&&isFinite(q));if(!v.length)return null;let lo=Math.min(...v)-pad,hi=Math.max(...v)+pad;lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;return [lo,hi];};
   const pr=rng(D.secs.flatMap(z=>z.pace),3,5)||[60,300],rr=rng(D.secs.flatMap(z=>z.rate),1,2)||[0,50];
-  if(D.hasP)strip(x0.pace,stop,pr[1],pr[0],[pr[1],(pr[0]+pr[1])/2,pr[0]],v=>fmtPaceU(v,true),SV_PACE);
-  if(D.hasR)strip(x0.rate,stop+sh+gap,rr[0],rr[1],[rr[0],Math.round((rr[0]+rr[1])/2),rr[1]],v=>String(v),SV_RATE);
+  let ry=stop;
+  if(D.hasP){strip(x0.pace,ry,pr[1],pr[0],[pr[1],(pr[0]+pr[1])/2,pr[0]],v=>fmtPaceU(v,true),SV_PACE);ry+=sh+gap;}
+  if(D.hasR){strip(x0.rate,ry,rr[0],rr[1],[rr[0],Math.round((rr[0]+rr[1])/2),rr[1]],v=>String(v),SV_RATE);ry+=sh+gap;}
+  /* 4 Dec: heart rate, when the session has it */
+  if(D.hasH){const hh=rng(x0.hr,2,5)||[60,190];strip(x0.hr,ry,hh[0],hh[1],[hh[0],Math.round((hh[0]+hh[1])/2),hh[1]],v=>String(Math.round(v)),SV_HR);}
   ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(SX(t),stop-6);ctx.lineTo(SX(t),sbot+6);ctx.stroke();
   ctx.textAlign='center';ctx.font='600 '+fA+'px '+F;ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillText('boatrun.au',spx+spw/2,S.y+S.h-pad*0.6);
 }
