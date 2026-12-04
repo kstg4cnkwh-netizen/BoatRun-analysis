@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_13">
+<meta name="br-build" content="Analyser_261204_14">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23942,7 +23942,8 @@ function svPct(v,p){if(!v.length)return 0;const s=v.slice().sort((a,b)=>a-b);ret
    way as the Metrics erg curve (three passes of 1-2-1, ends kept) before it is drawn. */
 function svSmooth121(a,passes){a=a.slice();for(let p=0;p<passes;p++){const c=a.slice();for(let i=1;i<a.length-1;i++)a[i]=(c[i-1]+2*c[i]+c[i+1])/4;}return a;}
 function svSmoothForce(s){
-  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5){const r=resampleForceCurve(svSmooth121(s.forceCurve,3));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:r});}
+  /* 4 Dec: six passes on the PM5 samples, then ten on the drawn points - smooth at video size */
+  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5){const r=resampleForceCurve(svSmooth121(s.forceCurve,6));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:svSmooth121(r,10)});}
   return Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS?Object.assign({},s,{curve:svSmooth121(s.curve,6)}):s;
 }
 function svSec(strokesIn,color,label,FORCE){
@@ -24089,14 +24090,18 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   const strip=(arr,py,lo,hi,ticks,fmt,col)=>{
     const SY=v=>py+sh-((Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v))-lo)/((hi-lo)||1))*sh;
     ctx.strokeStyle='rgba(255,255,255,.10)';ctx.lineWidth=1;ctx.textAlign='right';ctx.font='600 '+fA+'px '+F;ctx.fillStyle=col;
+    const fit=Math.floor(sh/(fA*1.15))+1;if(fit<ticks.length)ticks=fit>=2?[ticks[0],ticks[ticks.length-1]]:[ticks[Math.floor(ticks.length/2)]];
     ticks.forEach(v=>{const y=SY(v);ctx.beginPath();ctx.moveTo(spx,y);ctx.lineTo(spx+spw,y);ctx.stroke();ctx.fillText(fmt(v),spx-6,y+fA*0.35);});
     const pth=()=>{ctx.beginPath();arr.forEach((v,q)=>{const x=SX(D.stepT[q]),y=SY(v);q?ctx.lineTo(x,y):ctx.moveTo(x,y);});};
     ctx.lineWidth=Math.max(3,mn/300);ctx.strokeStyle=col;ctx.globalAlpha=0.28;pth();ctx.stroke();
     ctx.save();ctx.beginPath();ctx.rect(spx-4,py-10,SX(t)-spx+4,sh+20);ctx.clip();ctx.globalAlpha=1;pth();ctx.stroke();ctx.restore();ctx.globalAlpha=1;
     if(arr[i0]!=null){ctx.fillStyle=col;ctx.beginPath();ctx.arc(SX(t),SY(arr[i0]),mn*0.008,0,Math.PI*2);ctx.fill();}
   };
-  if(D.hasP)strip(x0.pace,stop,300,60,[300,180,60],v=>fmtPaceU(v,true),SV_PACE);
-  if(D.hasR)strip(x0.rate,stop+sh+gap,0,50,[0,25,50],v=>String(v),SV_RATE);
+  /* 4 Dec: scaled to this video's pace and rate so the lines show the changes */
+  const rng=(a,pad,step)=>{const v=a.filter(q=>q!=null&&isFinite(q));if(!v.length)return null;let lo=Math.min(...v)-pad,hi=Math.max(...v)+pad;lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;return [lo,hi];};
+  const pr=rng(D.secs.flatMap(z=>z.pace),3,5)||[60,300],rr=rng(D.secs.flatMap(z=>z.rate),1,2)||[0,50];
+  if(D.hasP)strip(x0.pace,stop,pr[1],pr[0],[pr[1],(pr[0]+pr[1])/2,pr[0]],v=>fmtPaceU(v,true),SV_PACE);
+  if(D.hasR)strip(x0.rate,stop+sh+gap,rr[0],rr[1],[rr[0],Math.round((rr[0]+rr[1])/2),rr[1]],v=>String(v),SV_RATE);
   ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(SX(t),stop-6);ctx.lineTo(SX(t),sbot+6);ctx.stroke();
   ctx.textAlign='center';ctx.font='600 '+fA+'px '+F;ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillText('boatrun.au',spx+spw/2,S.y+S.h-pad*0.6);
 }
