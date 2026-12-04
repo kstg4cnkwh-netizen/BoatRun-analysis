@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_15">
+<meta name="br-build" content="Analyser_261204_16">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23942,8 +23942,7 @@ function svPct(v,p){if(!v.length)return 0;const s=v.slice().sort((a,b)=>a-b);ret
    way as the Metrics erg curve (three passes of 1-2-1, ends kept) before it is drawn. */
 function svSmooth121(a,passes){a=a.slice();for(let p=0;p<passes;p++){const c=a.slice();for(let i=1;i<a.length-1;i++)a[i]=(c[i-1]+2*c[i]+c[i+1])/4;}return a;}
 function svSmoothForce(s){
-  /* 4 Dec: six passes on the PM5 samples, then ten on the drawn points - smooth at video size */
-  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5){const r=resampleForceCurve(svSmooth121(s.forceCurve,6));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:svSmooth121(r,10)});}
+  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5){const r=resampleForceCurve(svSmooth121(s.forceCurve,3));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:r});}
   return Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS?Object.assign({},s,{curve:svSmooth121(s.curve,6)}):s;
 }
 function svSec(strokesIn,color,label,FORCE){
