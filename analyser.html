@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_16">
+<meta name="br-build" content="Analyser_261204_17">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23982,7 +23982,8 @@ function svPrep(multi){
   for(let k=0;k<K;k++){const d=Math.max(...secs.filter(x=>x.n>k).map(x=>x.per[k]));stepT.push(acc);stepD.push(d);acc+=d;}
   const vals=[];secs.forEach(x=>x.strokes.forEach(s=>s.curve.forEach(v=>{if(isFinite(v))vals.push(v);})));
   let lo=svPct(vals,0.01),hi=svPct(vals,0.99);
-  if(FORCE){const need=Math.max(hi*1.08,200),st=need<=400?100:need<=1000?200:need<=1600?250:500;lo=0;hi=Math.ceil(need/st)*st;}
+  if(FORCE){let vmax=0;for(const v of vals)if(v>vmax)vmax=v;   /* 4 Dec: room for the biggest stroke, so no flat tops */
+    const need=Math.max(hi*1.08,vmax*1.03,200),st=need<=400?100:need<=1000?200:need<=1600?250:500;lo=0;hi=Math.ceil(need/st)*st;}
   else{const p=(hi-lo)*0.12||1;lo-=p;hi+=p;}
   const ses=SESSIONS[activeSessionIdx]||{};
   const st=_lastSum&&_lastSum.start_time?new Date(_lastSum.start_time):null;
@@ -24026,7 +24027,11 @@ function svFrame(ctx,W,H,lay,D,p,dur){
   if(!D.multi){
     const x=D.secs[0],i=st[0].i;
     const cols=[['PACE '+paceULabel()+(_cwS()?' (WATER)':''),x.pace[i]!=null?fmtPaceU(x.pace[i]):'—',SV_PACE],['RATE',x.rate[i]!=null?Math.round(x.rate[i]).toString():'—',SV_RATE],['STROKE',(i+1)+'/'+x.n,'#fff'],['TIME',fmtTime(Math.floor(t/1000)),'#fff']];
-    const cw=(W-2*lay.m)/4,fV=Math.round(mn*0.062),vy=lay.m+fT+fL+lay.m*0.6;
+    const cw=(W-2*lay.m)/4,vy0=lay.m+fT+fL+lay.m*0.6;
+    /* 4 Dec: one size for all four numbers, small enough that the widest fits its column */
+    let fV=Math.round(mn*0.062);ctx.font='700 '+fV+'px '+F;
+    const wmax=Math.max(...cols.map(c=>ctx.measureText(c[1]).width));if(wmax>cw*0.9)fV=Math.floor(fV*cw*0.9/wmax);
+    const vy=vy0;
     cols.forEach((c,j)=>{const xx=lay.m+j*cw;ctx.font='700 '+fL+'px '+F;ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(c[0],xx,vy);ctx.font='700 '+fV+'px '+F;ctx.fillStyle=c[2];ctx.fillText(c[1],xx,vy+fV*1.02);});
   }else{
     /* one row per section: name, pace, rate, stroke */
