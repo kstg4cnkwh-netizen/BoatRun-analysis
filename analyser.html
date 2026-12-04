@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_45">
+<meta name="br-build" content="Analyser_261204_46">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16003,8 +16003,7 @@ const ERG_MET = [
   { k: 'r', l: 'Rate', f: e => e.r, s: v => v.toFixed(1) + ' spm' },
   { k: 'hr', l: 'Heart rate', f: e => e.hr, s: v => Math.round(v) + ' bpm', lowGood: 1 },
   { k: 'wpb', l: 'Watts per heartbeat', f: e => e.w && e.hr ? +(e.w / e.hr).toFixed(2) : null, s: v => v.toFixed(2) + ' W/bpm' },
-  { k: 'wb', l: 'Watts at the same rate', f: (e, b) => e.wb && e.wb[b] != null ? e.wb[b] : null, s: v => Math.round(v) + ' W' },
-  { k: 'df', l: 'Drag factor', f: e => e.df, s: v => Math.round(v) + '' }
+  { k: 'wb', l: 'Watts at the same rate', f: (e, b) => e.wb && e.wb[b] != null ? e.wb[b] : null, s: v => Math.round(v) + ' W' }
 ];
 async function showErgTrends(host) {
   if (!isPro()) { showTrendsModal(host, null, true); return; }
