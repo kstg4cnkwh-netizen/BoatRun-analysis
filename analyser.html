@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_11">
+<meta name="br-build" content="Analyser_261204_12">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -7243,6 +7243,7 @@ function _secCmpBuildView(){
     +'<button class="hbtn" id="_seccmp_play" style="font-size:11px;min-width:60px;">▶ Play</button>'
     +'<button class="hbtn" id="_seccmp_vid" style="font-size:11px;" title="Save this play-through as a video">\u23FA Save video</button>'
     +'<button class="hbtn" id="_seccmp_reset" style="font-size:11px;">⟲</button>'
+    +'<span style="display:flex;gap:4px;"><button class="hbtn" id="_seccmp_txtm" style="font-size:11px;" title="Smaller text in the data boxes" aria-label="Smaller text">A\u2212</button><button class="hbtn" id="_seccmp_txtp" style="font-size:13px;font-weight:800;" title="Bigger text in the data boxes" aria-label="Bigger text">A+</button></span>'
     +'<span style="display:flex;gap:4px;">'+sp+'</span>'
     +'<input type="range" id="_seccmp_scrub" min="0" max="'+Math.round(c.dur)+'" step="100" value="0" style="flex:1;min-width:160px;">'
     +'<span id="_seccmp_clock" style="font-size:12px;font-weight:600;color:var(--text);min-width:56px;text-align:right;">0:00.0</span>'
@@ -7266,7 +7267,12 @@ function _secCmpBuildView(){
   setTimeout(()=>{if(_secCmp&&_secCmp.map)_secCmp.map.invalidateSize();},120);
   document.getElementById('_seccmp_back').onclick=()=>{if(c.adhoc){closeSectorCompare();return;}_secCmpPause();_secCmpExitFull();if(c.map){c.map.remove();c.map=null;}_secCmpRenderPicker();};
   document.getElementById('_seccmp_full').onclick=_secCmpToggleFull;
-  document.getElementById('_seccmp_vid').onclick=()=>window._secCmpVideo();
+  /* 4 Dec: leave full screen first so the video window can be seen */
+  document.getElementById('_seccmp_vid').onclick=()=>{if(_secCmp&&_secCmp.full){_secCmpExitFull();setTimeout(()=>window._secCmpVideo(),350);}else window._secCmpVideo();};
+  /* 4 Dec: bigger / smaller text in the data boxes, kept on this device */
+  const txt=d=>{let z=+(localStorage.getItem('br_seccmp_txt')||1)||1;z=Math.max(0.8,Math.min(2.2,Math.round((z+d)*10)/10));try{localStorage.setItem('br_seccmp_txt',String(z));}catch(e){}_secCmpTxtZoom();};
+  document.getElementById('_seccmp_txtm').onclick=()=>txt(-0.15);document.getElementById('_seccmp_txtp').onclick=()=>txt(0.15);
+  _secCmpTxtZoom();
   document.getElementById('_seccmp_mets').onclick=e=>{e.stopPropagation();_secCmpMetPop();};
   document.getElementById('_seccmp_follow').onclick=()=>{c.follow=!c.follow;_secCmpFollowUI();if(c.follow)_secCmpCentre(true);};
   map.on('dragstart',()=>{if(c.follow){c.follow=false;_secCmpFollowUI();}});
@@ -7578,7 +7584,11 @@ function _secCmpToggleFull(){
   if(ct){ct.style.margin='0';ct.style.padding='8px 10px';ct.style.background='var(--s1)';}
   const mi=document.getElementById('_seccmp_mini');if(mi)mi.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px 0;background:var(--s1);';
   const fb=document.getElementById('_seccmp_full');if(fb)fb.textContent='\u2715 Exit full screen';
-  _secCmpCards();
+  /* 4 Dec: a big exit button on the map, easy to find */
+  {const x=document.createElement('button');x.id='_seccmp_fsx';x.type='button';x.textContent='\u2715  Exit full screen';
+   x.style.cssText='position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);z-index:1001;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid #fff;background:rgba(0,0,0,.72);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45);';
+   x.onclick=_secCmpExitFull;st.appendChild(x);}
+  _secCmpCards();_secCmpTxtZoom();
   try{
     if(st.requestFullscreen){c.realFS=true;st.requestFullscreen().catch(()=>{c.realFS=false;});}
     else if(st.webkitRequestFullscreen){c.realFS=true;st.webkitRequestFullscreen();}
@@ -7593,6 +7603,7 @@ function _secCmpExitFull(){
   if(m){m.style.position='relative';m.style.height='420px';m.style.minHeight='';m.style.borderRadius='10px';m.style.marginBottom='8px';}
   if(ct){ct.style.margin='0 0 10px';ct.style.padding='';ct.style.background='';}
   const mi=document.getElementById('_seccmp_mini');if(mi){mi.style.cssText='display:none;';mi.innerHTML='';}
+  {const x=document.getElementById('_seccmp_fsx');if(x)x.remove();}
   setTimeout(_secCmpCards,0);
   const fb=document.getElementById('_seccmp_full');if(fb)fb.textContent='\u26F6 Full screen';
   try{
@@ -7658,6 +7669,7 @@ function _secCmpDraw(force){
   c.lastCards=now;
   _secCmpCards();
 }
+function _secCmpTxtZoom(){const z=+(localStorage.getItem('br_seccmp_txt')||1)||1;['_seccmp_cards','_seccmp_mini'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.zoom=z;});}
 function _secCmpCards(){
   const c=_secCmp;if(!c)return;
   const box=document.getElementById('_seccmp_cards'), mini=document.getElementById('_seccmp_mini');
