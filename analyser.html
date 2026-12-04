@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_31">
+<meta name="br-build" content="Analyser_261204_35">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -444,7 +444,9 @@ body.light .hdrname{color:#fff;}
   #videosec{display:none;}
   #vidStageWrap{display:flex;flex-direction:column;}
   #vidStageWrap #vidstage{margin:0 auto;}
-  #vidShapeBar{display:flex;position:absolute;top:8px;left:8px;z-index:6;gap:4px;padding:4px;border-radius:18px;background:rgba(0,0,0,.6);line-height:normal;}#_vpv #vidShapeBar{display:flex;}#vidShapeBar .vid-clip-tab{min-height:30px;padding:0 10px;font-size:12px;}
+  #vidShapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;line-height:normal;}#vidShapeBar .vid-clip-tab{min-height:30px;padding:0 12px;font-size:12px;}
+  #vidFSX{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);z-index:20;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid #fff;background:rgba(0,0,0,.72);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45);line-height:normal;}
+  #vidStageWrap:fullscreen{position:relative;}#vidStageWrap:fullscreen #vidFSX{display:block;}#vidStageWrap:-webkit-full-screen #vidFSX{display:block;}#vidStageWrap:fullscreen #vidShapeBar{padding:6px 10px;background:rgba(0,0,0,.6);margin-top:0;}
   .vid-pv-hd{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;margin:14px 0 4px;}.vid-pv-hd span{width:22px;height:22px;border-radius:11px;background:var(--b);color:#000;display:flex;align-items:center;justify-content:center;font-size:11px;}
   #vidstage{position:relative;width:100%;max-width:100%;overflow:hidden;background:#000;border-radius:10px;line-height:0;}
   #vidstage video{display:block;width:100%;height:auto;}
@@ -21610,7 +21612,7 @@ function vidWire(){
     mc.addEventListener('touchstart',h,true);
     vidInitBarDrag(mc);
   }
-  const fsc=()=>setTimeout(()=>{ vidSizeOverlay(); vidDraw(); },80);
+  const fsc=()=>setTimeout(()=>{ const b=document.getElementById('vidFS'); if(b) b.textContent=(document.fullscreenElement||document.webkitFullscreenElement)?'\u2715 Exit full screen':'\u26F6 Full screen'; vidSizeOverlay(); vidDraw(); },80);
   document.addEventListener('fullscreenchange',fsc);
   document.addEventListener('webkitfullscreenchange',fsc);
 }
@@ -21815,7 +21817,6 @@ function vidRenderBody(){
       <video id="vidEl" playsinline preload="metadata"></video>
       <canvas id="vidOverlay"></canvas>
       <div id="vidSizeGrip" class="vid-grip" title="Resize video"></div>
-      <div id="vidShapeBar">${[['orig','Original'],['land','Landscape'],['port','Portrait'],['sq','Square']].map(o=>chip((cfg.expAsp||'orig')===o[0],o[1],'data-vshape="'+o[0]+'"')).join('')}</div>
     </div>
     <div class="vid-transport">
       <button class="vid-play" id="vidPlayBtn">▶</button>
@@ -21826,8 +21827,10 @@ function vidRenderBody(){
       <select class="vid-num" id="vidRate" style="width:auto;"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
       <input type="range" id="vidSeek" min="0" max="1000" value="0">
       <span class="vid-mini" id="vidTime" style="min-width:78px;text-align:right;">0:00 / 0:00</span>
-      <button class="vid-clip-tab" id="vidFS" title="Fullscreen">⛶</button>
+      <button class="vid-clip-tab" id="vidFS" title="Full screen" style="padding:0 12px;">⛶ Full screen</button>
     </div>
+    <div id="vidShapeBar"><span class="vid-mini">Shape</span>${[['orig','Original'],['land','Landscape'],['port','Portrait'],['sq','Square']].map(o=>chip((cfg.expAsp||'orig')===o[0],o[1],'data-vshape="'+o[0]+'"')).join('')}</div>
+    <button type="button" id="vidFSX" onclick="vidFullscreen()">✕  Exit full screen</button>
   </div></div>`+
   vidStep('sync','Sync',synced,`
     <div class="vid-row" style="flex-wrap:wrap;gap:6px;">
@@ -21858,9 +21861,7 @@ function vidRenderBody(){
       <button class="vid-clip-tab" id="vidSecInBtn">Start here</button><input class="vid-num" id="vidSecIn" type="text" inputmode="decimal" placeholder="start" style="width:70px;">
       <button class="vid-clip-tab" id="vidSecOutBtn">Finish here</button><input class="vid-num" id="vidSecOut" type="text" inputmode="decimal" placeholder="finish" style="width:70px;">
     </div>`)+
-  vidStep('preview','Preview',shpName[cfg.expAsp||'orig'],`
-    <button class="vid-clip-tab" onclick="vidPvOpen()" style="background:var(--b);color:#000;border-color:var(--b);font-weight:800;min-height:44px;padding:0 20px;">▶ Open preview</button>
-    <span class="vid-mini" style="margin-left:6px;">Shows exactly how the video will look. Trim it and make it there.</span>`)+
+  `<div style="margin:4px 0 12px;"><button id="vidPvBtn" onclick="vidPvOpen()" class="vid-clip-tab" style="background:var(--b);color:#000;border-color:var(--b);font-weight:800;min-height:44px;padding:0 24px;font-size:14px;">\u25B6 Create video</button></div>`+
   `<div id="vidPvBox" style="display:none;">
   <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
     <span class="vid-mini">Pick the shape on the video</span>
@@ -21886,9 +21887,9 @@ function vidRenderBody(){
       </div>
     </div>
   </div></details>
-  <div class="vid-pv-hd"><span>6</span>Trim</div>
+  <div class="vid-pv-hd"><span>5</span>Trim</div>
   <div id="vidTrim"></div>
-  <div class="vid-pv-hd"><span>7</span>Create video</div>
+  <div class="vid-pv-hd"><span>6</span>Make it</div>
     <div class="vid-row" style="flex-wrap:wrap;gap:6px;"><span class="vid-mini">Size</span>${chip((cfg.expRes||'1080')==='1080','1080p','data-vres="1080"')}${chip(cfg.expRes==='4k','4K','data-vres="4k"')}<span class="vid-mini" id="vidOutInfo"></span></div>
     <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
       <button class="vid-clip-tab" id="vidExportMp4Btn" style="background:var(--b);color:#000;border-color:var(--b);font-weight:800;min-height:40px;padding:0 18px;">⬇ Make MP4 video</button>
@@ -22010,7 +22011,7 @@ function vidStepWire(body){
 /* 4 Dec: finished one step - close it and open the next */
 function vidMetricSum(){const m=VID.cfg.metrics.filter(k=>VID_METRICS[k]&&!vidKeyHidden(k));return m.length?m.map(k=>VID_METRICS[k].l).join(', '):'None';}
 function vidStepGo(to){
-  VID.stepOpen=VID.stepOpen||{};const order=['videos','sync','numbers','stretch','preview'],k=order.indexOf(to);
+  VID.stepOpen=VID.stepOpen||{};const order=['videos','sync','numbers','stretch','preview'],k=order.indexOf(to);if(to==='preview'){order.forEach(id=>VID.stepOpen[id]=false);setTimeout(()=>{const b=document.getElementById('vidPvBtn');if(b)b.scrollIntoView({block:'center',behavior:'smooth'});},120);}
   order.forEach((id,j)=>{if(j<k)VID.stepOpen[id]=false;});VID.stepOpen[to]=true;
   document.querySelectorAll('#vidBody details[data-vstep]').forEach(d=>{const v=VID.stepOpen[d.dataset.vstep];if(v!=null&&d.open!==v)d.open=v;});
   requestAnimationFrame(()=>{vidSizeOverlay();vidDraw();});
@@ -22022,7 +22023,7 @@ function vidPvOpen(){
   const wrap=document.getElementById('vidStageWrap'),box=document.getElementById('vidPvBox');if(!wrap||!box)return;
   const ov=document.createElement('div');ov.id='_vpv';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9990;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto;';
-  ov.innerHTML='<div id="_vpv_pn" style="background:var(--s1);color:var(--text);border-radius:14px;width:100%;max-width:760px;padding:12px 14px 16px;box-sizing:border-box;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><b style="font-size:15px;">Preview</b><span class="vid-mini">exactly how the video will look</span><button class="vid-clip-tab" id="_vpv_x" style="margin-left:auto;min-height:36px;padding:0 14px;">\u2715 Close</button></div><div id="_vpv_st"></div></div>';
+  ov.innerHTML='<div id="_vpv_pn" style="background:var(--s1);color:var(--text);border-radius:14px;width:100%;max-width:760px;padding:12px 14px 16px;box-sizing:border-box;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><b style="font-size:15px;">Create video</b><span class="vid-mini">exactly how the video will look</span><button class="vid-clip-tab" id="_vpv_x" style="margin-left:auto;min-height:36px;padding:0 14px;">\u2715 Close</button></div><div id="_vpv_st"></div></div>';
   document.body.appendChild(ov);
   const st=document.getElementById('_vpv_st');st.appendChild(wrap);st.appendChild(box);box.style.display='';
   VID.inPreview=true;
@@ -23002,15 +23003,23 @@ function vidDrawGrips(ctx,W,H,st){
   if(VID.cfg.showBox){ const br=vidBoxRect(W,H,st); vidDrawGrip(ctx,br.x+br.bw,br.y+br.bh); }
   if(VID.cfg.showCurve){ const cr=vidCurveRect(W,H); vidDrawGrip(ctx,cr.x,cr.y+cr.ch,true); }
 }
+/* 4 Dec: same smoothing as the stroke video (and the Metrics live curve): 1-2-1 passes;
+   erg force curves are smoothed before they are stretched to the curve length */
+function vidSm121(a,p){a=a.slice();for(let k=0;k<p;k++){const c=a.slice();for(let i=1;i<a.length-1;i++)a[i]=(c[i-1]+2*c[i]+c[i+1])/4;}return a;}
+function vidSmoothStroke(s){
+  if(!s)return s;
+  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5&&typeof resampleForceCurve==='function'){const r=resampleForceCurve(vidSm121(s.forceCurve,3));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:r});}
+  return Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS?Object.assign({},s,{curve:vidSm121(s.curve,6)}):s;
+}
 function vidDrawCurve(ctx,W,H,st){
   const r=vidCurveRect(W,H);
-  const cur=st.stroke;
+  const cur=vidSmoothStroke(st.stroke);
   const hasCur=cur&&cur.curve&&cur.curve.length===CURVE_POINTS;
 
   let avgData=null, avgN=0;
   if(VID.cfg.curveAvg5){
     const av=vidAvgCurve(st.idx);
-    if(av){ avgData=av; avgN=av.n; }
+    if(av){ avgData=Object.assign({},av,{curve:av.curve&&av.curve.length===CURVE_POINTS?vidSm121(av.curve,curvesAreForce()?3:6):av.curve}); avgN=av.n; }
   }
   const hasAvg=avgData&&avgData.curve&&avgData.curve.length===CURVE_POINTS;
 
