@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_21">
+<meta name="br-build" content="Analyser_261204_22">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23102,7 +23102,7 @@ function vidExportRun(mode){
   const SR=vidSecRange(a);
   if(!(SR.t1>SR.t0+0.2)){ toast('Finish must be after Start'); return; }
 
-  let Ow=el.videoWidth, Oh=el.videoHeight;
+  let [Ow,Oh]=vidExportDims(el.videoWidth,el.videoHeight);
   const cap=1280;
   if(Ow>cap){ Oh=Math.round(Oh*cap/Ow); Ow=cap; }
   if(Ow%2) Ow++; if(Oh%2) Oh++;
@@ -23211,8 +23211,48 @@ function vidSecRange(a){
   if(dur){ t0=Math.min(Math.max(0,t0),dur); t1=Math.min(t1,dur); }
   return {t0:t0, t1:t1};
 }
-function vidExport(){ vidExportRun('webm'); }
-function vidExportMp4(){
+function vidExport(){ vidExportOpen('webm'); }
+/* 4 Dec: output size for the chosen shape. Original keeps the video's own size. */
+function vidExportDims(Vw,Vh){
+  const asp=VID.cfg.expAsp||'orig';if(asp==='orig')return [Vw,Vh];
+  const L=Math.max(1280,Math.min(3840,Math.max(Vw,Vh))),ev=v=>{v=Math.round(v);return v%2?v+1:v;};
+  if(asp==='land')return [ev(L),ev(L*9/16)];if(asp==='port')return [ev(L*9/16),ev(L)];return [ev(L*9/16),ev(L*9/16)];
+}
+/* 4 Dec: as in Metrics - pick landscape, portrait or square and see the finished video before it is made */
+function vidExportOpen(fmt){
+  const a=VID.clips[VID.active];if(!a||!a.el){toast('No video loaded');return;}
+  if(!a.el.videoWidth){toast('Press play once so the video loads, then export');return;}
+  document.getElementById('_vexp')?.remove();
+  const el=a.el,cfg=VID.cfg;cfg.expAsp=cfg.expAsp||'orig';
+  const ov=document.createElement('div');ov.id='_vexp';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  const opts=[['orig','Original'],['land','Landscape 16:9'],['port','Portrait 9:16'],['sq','Square 1:1']];
+  ov.innerHTML='<div style="background:var(--s1);border:1px solid var(--border);border-radius:12px;max-width:980px;width:100%;max-height:94vh;display:flex;flex-direction:column;gap:10px;padding:14px 16px;color:var(--text);">'
+    +'<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><b style="font-size:14px;">Export video</b><span id="_vexp_info" style="font-size:12px;color:var(--muted);"></span><button class="hbtn" id="_vexp_x" style="margin-left:auto;font-size:11px;">Close</button></div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;">'+opts.map(o=>'<button class="hbtn" data-vasp="'+o[0]+'" style="font-size:12px;font-weight:700;">'+o[1]+'</button>').join('')+'</div>'
+    +'<div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:10px;overflow:hidden;"><canvas id="_vexp_cv" style="display:block;max-width:100%;max-height:62vh;"></canvas></div>'
+    +'<div style="display:flex;align-items:center;gap:10px;"><button class="hbtn" id="_vexp_play" style="font-size:13px;min-width:44px;">\u25B6</button><input type="range" id="_vexp_scrub" min="0" max="1000" value="0" style="flex:1;"><span id="_vexp_t" style="font-size:12px;min-width:90px;text-align:right;"></span></div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;"><button class="dzbtn dzbtn-pri" id="_vexp_go" style="font-size:13px;">Export '+(fmt==='webm'?'WebM':'MP4')+'</button></div></div>';
+  document.body.appendChild(ov);
+  const cv=document.getElementById('_vexp_cv'),R0=vidSecRange(a);let raf=null,alive=true;
+  const size=()=>{const d=vidExportDims(el.videoWidth,el.videoHeight),k=Math.min(1,960/Math.max(d[0],d[1]));cv.width=Math.round(d[0]*k);cv.height=Math.round(d[1]*k);
+    ov.querySelectorAll('[data-vasp]').forEach(b=>{const on=b.dataset.vasp===cfg.expAsp;b.style.border=on?'2px solid #1e88e5':'';b.style.background=on?'rgba(30,136,229,.15)':'';});
+    document.getElementById('_vexp_info').textContent=d[0]+' \u00d7 '+d[1]+' \u00b7 '+vidSecFmt(R0.t1-R0.t0)+' + BoatRun end card';};
+  const draw=()=>{if(!alive)return;try{vidExportPaint(cv.getContext('2d'),cv.width,cv.height,el);}catch(e){}
+    const p=(el.currentTime-R0.t0)/Math.max(0.1,R0.t1-R0.t0);document.getElementById('_vexp_scrub').value=Math.round(Math.max(0,Math.min(1,p))*1000);document.getElementById('_vexp_t').textContent=vidSecFmt(Math.max(0,el.currentTime-R0.t0))+' / '+vidSecFmt(R0.t1-R0.t0);
+    document.getElementById('_vexp_play').textContent=el.paused?'\u25B6':'\u23F8';};
+  const loop=()=>{if(!alive)return;if(!el.paused&&el.currentTime>=R0.t1){el.pause();}draw();raf=requestAnimationFrame(loop);};
+  const close=()=>{alive=false;cancelAnimationFrame(raf);try{el.pause();}catch(e){}ov.remove();vidDraw();};
+  ov.querySelectorAll('[data-vasp]').forEach(b=>b.onclick=()=>{cfg.expAsp=b.dataset.vasp;size();draw();});
+  document.getElementById('_vexp_x').onclick=close;ov.onclick=e=>{if(e.target===ov)close();};
+  document.getElementById('_vexp_play').onclick=()=>{if(el.paused){if(el.currentTime<R0.t0-0.05||el.currentTime>=R0.t1-0.05)try{el.currentTime=R0.t0;}catch(e){}el.play().catch(()=>{});}else el.pause();};
+  document.getElementById('_vexp_scrub').oninput=e=>{el.pause();try{el.currentTime=R0.t0+(+e.target.value/1000)*(R0.t1-R0.t0);}catch(er){}};
+  document.getElementById('_vexp_go').onclick=()=>{close();try{el.currentTime=R0.t0;}catch(e){}if(fmt==='webm')vidExportRun('webm');else vidExportMp4Go();};
+  if(el.currentTime<R0.t0||el.currentTime>R0.t1)try{el.currentTime=R0.t0;}catch(e){}
+  size();loop();
+}
+function vidExportMp4(){ vidExportOpen('mp4'); }
+function vidExportMp4Go(){
   if(!window.MediaRecorder){ toast('This browser cannot record video \u2014 try Chrome'); return; }
   /* Only block mobile when the browser cannot write MP4 itself - the old
      blanket block was pointless once native MP4 recording exists. */
@@ -23307,9 +23347,12 @@ function vidExportFrame(){
   const z=VID.cfg.vidZoom||1, panX=VID.cfg.vidPanX||0, panY=VID.cfg.vidPanY||0;
   const Vw=el.videoWidth, Vh=el.videoHeight;
   const sw=Vw/z, sh=Vh/z;
-  const sx=Vw*(0.5*(1-1/z) - panX/100);
-  const sy=Vh*(0.5*(1-1/z) - panY/100);
-  try{ cctx.drawImage(el, sx,sy,sw,sh, 0,0,Ow,Oh); }catch(e){}
+  let sx=Vw*(0.5*(1-1/z) - panX/100);
+  let sy=Vh*(0.5*(1-1/z) - panY/100);
+  /* 4 Dec: landscape / portrait / square - crop the (zoomed) picture to the output's shape, centred */
+  let cw=sw, ch=sh; const ra=Ow/Oh;
+  if(Math.abs(cw/ch-ra)>0.01){ if(cw/ch>ra){ const n=ch*ra; sx+=(cw-n)/2; cw=n; } else { const n=cw/ra; sy+=(ch-n)/2; ch=n; } }
+  try{ cctx.drawImage(el, sx,sy,cw,ch, 0,0,Ow,Oh); }catch(e){}
 
   const st=vidCurrent();
   if(st && st.idx>=0){
@@ -23402,9 +23445,12 @@ function vidExportPaint(cctx,Ow,Oh,el){
   const z=VID.cfg.vidZoom||1, panX=VID.cfg.vidPanX||0, panY=VID.cfg.vidPanY||0;
   const Vw=el.videoWidth, Vh=el.videoHeight;
   const sw=Vw/z, sh=Vh/z;
-  const sx=Vw*(0.5*(1-1/z) - panX/100);
-  const sy=Vh*(0.5*(1-1/z) - panY/100);
-  try{ cctx.drawImage(el, sx,sy,sw,sh, 0,0,Ow,Oh); }catch(e){}
+  let sx=Vw*(0.5*(1-1/z) - panX/100);
+  let sy=Vh*(0.5*(1-1/z) - panY/100);
+  /* 4 Dec: landscape / portrait / square - crop the (zoomed) picture to the output's shape, centred */
+  let cw=sw, ch=sh; const ra=Ow/Oh;
+  if(Math.abs(cw/ch-ra)>0.01){ if(cw/ch>ra){ const n=ch*ra; sx+=(cw-n)/2; cw=n; } else { const n=cw/ra; sy+=(ch-n)/2; ch=n; } }
+  try{ cctx.drawImage(el, sx,sy,cw,ch, 0,0,Ow,Oh); }catch(e){}
   const st=vidCurrent();
   if(st && st.idx>=0){
     if(VID.cfg.showBox){ cctx.globalAlpha=1; vidDrawBox(cctx,Ow,Oh,st); }
@@ -23453,7 +23499,7 @@ async function vidExportWC(){
   try{ el.playbackRate=rate0; }catch(e){}
   const FPS=FR[0]/FR[1], FD=1e6*FR[1]/FR[0];
   /* Same size as the original where the encoder allows it, stepping down only if it refuses. */
-  const Vw=el.videoWidth, Vh=el.videoHeight, big=Math.max(Vw,Vh);
+  const VS=vidExportDims(el.videoWidth,el.videoHeight), Vw=VS[0], Vh=VS[1], big=Math.max(Vw,Vh);
   const sizes=[];
   [big,3840,2560,1920,1280].forEach(c=>{ if(c<=big){ const k=c/big; let w=Math.round(Vw*k), h=Math.round(Vh*k); if(w%2) w++; if(h%2) h++; if(!sizes.some(z=>z[0]===w&&z[1]===h)) sizes.push([w,h]); } });
   const codecs=['avc1.640034','avc1.640033','avc1.640032','avc1.64002A','avc1.640028','avc1.4d0034','avc1.4d0033','avc1.4d0028','avc1.42E034','avc1.42E028','avc1.42E01F'];
