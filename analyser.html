@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_39">
+<meta name="br-build" content="Analyser_261204_41">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -447,6 +447,7 @@ body.light .hdrname{color:#fff;}
   #vidShapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;line-height:normal;}#vidShapeBar .vid-clip-tab{min-height:30px;padding:0 12px;font-size:12px;}
   #vidFSX{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);z-index:20;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid #fff;background:rgba(0,0,0,.72);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45);line-height:normal;}
   #vidStageWrap:fullscreen{position:relative;}#vidStageWrap:fullscreen #vidFSX{display:block;}#vidStageWrap:-webkit-full-screen #vidFSX{display:block;}#vidStageWrap:fullscreen #vidShapeBar{padding:6px 10px;background:rgba(0,0,0,.6);margin-top:0;}
+  .vid-more>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 14px;border-radius:10px;border:1.5px solid var(--b);background:var(--s2);color:var(--text);font-size:13px;font-weight:800;}.vid-more>summary::-webkit-details-marker{display:none;}.vid-more-ch{margin-left:auto;transition:transform .15s;}.vid-more[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0;}.vid-more[open] .vid-more-ch{transform:rotate(180deg);}.vid-more>.vid-ctrls{border:1.5px solid var(--b);border-top:none;border-radius:0 0 10px 10px;padding:10px;}
   .vid-pv-hd{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;margin:14px 0 4px;}.vid-pv-hd span{width:22px;height:22px;border-radius:11px;background:var(--b);color:#000;display:flex;align-items:center;justify-content:center;font-size:11px;}
   #vidstage{position:relative;width:100%;max-width:100%;overflow:hidden;background:#000;border-radius:10px;line-height:0;}
   #vidstage video{display:block;width:100%;height:auto;}
@@ -22074,7 +22075,7 @@ function vidRenderBody(){
     </div>
     <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
       <span class="vid-mini">Line up the numbers</span>
-      <button class="vid-clip-tab" onclick="vidNudge(-1)">−1 s</button><button class="vid-clip-tab" onclick="vidNudge(-0.2)">−0.2 s</button><button class="vid-clip-tab" onclick="vidNudge(0.2)">+0.2 s</button><button class="vid-clip-tab" onclick="vidNudge(1)">+1 s</button>
+      <button class="vid-clip-tab" onclick="vidNudge(-1)">−1 s</button><button class="vid-clip-tab" onclick="vidNudge(-0.1)">−0.1 s</button><button class="vid-clip-tab" onclick="vidNudge(0.1)">+0.1 s</button><button class="vid-clip-tab" onclick="vidNudge(1)">+1 s</button>
       <label class="vid-mini">Offset <input class="vid-num" id="vidOffset" type="number" step="0.1" value="${a.offset}" style="width:70px;"> s</label>
       <button class="vid-clip-tab" id="vidSaveSyncBtn" onclick="vidSaveSync();vidStepGo('numbers')" style="margin-left:auto;background:var(--b);color:#000;border-color:var(--b);">✔ Save</button>
     </div>
@@ -22098,11 +22099,11 @@ function vidRenderBody(){
     <div style="margin-top:12px;"><button id="vidPvBtn" onclick="vidPvOpen()" class="vid-clip-tab" style="background:var(--b);color:#000;border-color:var(--b);font-weight:800;min-height:44px;padding:0 24px;font-size:14px;">\u25B6 Create video</button></div>`)+
   `<div id="vidPvBox" style="display:none;">
   <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
-    <span class="vid-mini">Pick the shape on the video</span>
+    <span class="vid-mini">Pick the shape under the video</span>
     <button class="vid-clip-tab" id="vidZoomReset" style="margin-left:auto;">Reset zoom</button><span class="vid-mini" id="vidZoomTxt">Zoom ${Math.round((cfg.vidZoom||1)*100)}%</span>
   </div>
   <div class="vid-mini" style="margin-top:4px;">Drag the picture to move it, pinch to zoom. Drag the numbers or the curve to place them; drag a corner to resize.</div>
-  <details style="margin-top:8px;"><summary class="vid-mini" style="cursor:pointer;">More: numbers, curve and crop</summary>
+  <details class="vid-more" style="margin-top:10px;"><summary><span>\u2699\ufe0f Adjust numbers, curve and crop</span><span class="vid-more-ch">\u25BE</span></summary>
   <div class="vid-ctrls" id="vidCtrls">
     <div class="vid-panel vp-2">
       <div class="vid-panel-hd">Numbers<label><input type="checkbox" id="vidShowBox" ${cfg.showBox?'checked':''}> Show</label></div>
@@ -22295,7 +22296,7 @@ function vidOutInfo(){const a=VID.clips[VID.active],e=document.getElementById('v
 function vidTrimRender(){
   const a=VID.clips[VID.active],el=document.getElementById('vidTrim');if(!a||!el)return;
   const B=vidSecRangeBase(a),F=vidSecRange(a),L=Math.max(0.1,B.t1-B.t0),pc=t=>((t-B.t0)/L*100).toFixed(2)+'%',fine=a.trA!=null||a.trB!=null;
-  const hd=(id,t,lab)=>'<div data-trh="'+id+'" style="position:absolute;top:-6px;bottom:-6px;left:'+pc(t)+';width:22px;margin-left:-11px;cursor:ew-resize;touch-action:none;display:flex;justify-content:center;"><div style="width:8px;height:100%;border-radius:4px;background:#2ee06a;box-shadow:0 0 0 2px #000;"></div><div style="position:absolute;top:100%;margin-top:4px;font-size:10px;font-weight:800;white-space:nowrap;color:var(--text);">'+lab+'</div></div>';
+  const hd=(id,t,lab)=>'<div data-trh="'+id+'" style="position:absolute;top:-6px;bottom:-6px;left:'+pc(t)+';width:22px;margin-left:-11px;cursor:ew-resize;touch-action:none;display:flex;justify-content:center;"><div style="width:8px;height:100%;border-radius:4px;background:#2ee06a;box-shadow:0 0 0 2px #000;"></div><div style="position:absolute;top:100%;margin-top:4px;font-size:10px;font-weight:800;white-space:nowrap;color:var(--text);'+(id==='a'?'left:0;':'right:0;')+'">'+lab+'</div></div>';
   el.innerHTML='<div id="vidTrimBar" style="position:relative;height:26px;border-radius:6px;background:var(--s3,#2B3555);margin:10px 11px 22px;touch-action:none;cursor:pointer;">'
     +'<div style="position:absolute;top:0;bottom:0;left:'+pc(F.t0)+';width:'+((F.t1-F.t0)/L*100).toFixed(2)+'%;background:rgba(46,224,106,.35);"></div>'
     +'<div id="vidTrimPh" style="position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);left:0;pointer-events:none;"></div>'
