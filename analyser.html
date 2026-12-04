@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_41">
+<meta name="br-build" content="Analyser_261204_43">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -472,6 +472,7 @@ body.light .hdrname{color:#fff;}
   .vid-mchip.on{background:var(--b);color:#000;border-color:var(--b);}
   .vid-mchip.vid-mchip-big{font-size:13px;padding:8px 14px;min-height:20px;font-weight:700;}
   .vid-slider{display:flex;align-items:center;gap:5px;}
+  .vid-nrow{display:flex;align-items:center;gap:4px;}.vid-nrow input{flex:1;min-width:0;width:100%;}.vid-nb{flex:none;width:28px;height:28px;border-radius:14px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-size:16px;font-weight:800;line-height:1;cursor:pointer;padding:0;}
   .vid-slider span{color:var(--muted);min-width:54px;}
   .vid-slider input[type=range]{width:96px;accent-color:var(--b);}
   .vid-num{width:62px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:3px 5px;font-size:11px;}
@@ -21758,6 +21759,7 @@ async function vidScanMatches() {
     for (const name of names) {
       if (_synced.includes(name) && !flagged.includes(name)) flagged.push(name);
     }
+    flagged.sort((a, b) => vidStartKnown(null, a) - vidStartKnown(null, b) || a.localeCompare(b));
     const lo = VID_SESS_T0 - 15 * 60 * 1000;
     const hi = VID_SESS_T0 + VID_SESS_DUR_MS + 15 * 60 * 1000;
     const others = [];
@@ -21871,13 +21873,27 @@ async function vidRememberClip(file, handle){
   catch(e){ try{ await AnVidDirDB.set(key,list.map(x=>({id:x.id,name:x.name,size:x.size,handle:null}))); }catch(e2){} }
   vidRenderRecent();
 }
+/* 4 Dec: videos listed by start time - the saved sync, else the time in the file name */
+function vidStartKnown(id,name){
+  const vs=(SESSIONS[activeSessionIdx]&&SESSIONS[activeSessionIdx].d&&SESSIONS[activeSessionIdx].d.vidSync)||{};
+  if(id&&vs[id]&&isFinite(vs[id].offset))return +vs[id].offset;
+  const k=Object.keys(vs).find(x=>x.replace(/:\d+$/,'')===name);if(k&&isFinite(vs[k].offset))return +vs[k].offset;
+  const m=/_([0-9]{13})\.[a-z0-9]+$/i.exec(name||'');if(m&&VID_SESS_T0)return (+m[1]-VID_SESS_T0)/1000;
+  const o=VID.clips.find(c=>c.name===name);if(o&&isFinite(o.offset)&&(o.syncSrc||o.offset))return +o.offset;
+  return 1e9;
+}
+function vidSortClips(){
+  const act=VID.clips[VID.active],st=c=>(c.syncSrc||c.offset)?+c.offset:vidStartKnown(c._id,c.name);
+  VID.clips.sort((a,b)=>st(a)-st(b)||String(a.name).localeCompare(String(b.name)));
+  const i=VID.clips.indexOf(act);if(i>=0)VID.active=i;
+}
 async function vidRenderRecent(){
   const box=document.getElementById('vidRecentBox'); if(!box) return;
   const list=await vidRecentLoad();
   VID._recent=list;
   if(!list.length){ box.innerHTML=''; return; }
   box.innerHTML='<div class="vid-tabs-hd">Videos added to this session <button class="vid-clip-tab" style="margin-left:6px;" onclick="vidForgetRecent()">&#128465; Clear list</button></div>'+
-    list.map((r,i)=>`<button class="vid-clip-tab${vidIsOpen(r.name)?' open-already':''}" onclick="vidOpenRecent(${i})">${vidLabel(r.name)}${vidIsOpen(r.name)?' \u2713 open':''}</button>`).join('');
+    list.map((r,i)=>({r,i,t:vidStartKnown(r.id,r.name)})).sort((a,b)=>a.t-b.t||String(a.r.name).localeCompare(String(b.r.name))).map(({r,i})=>`<button class="vid-clip-tab${vidIsOpen(r.name)?' open-already':''}" onclick="vidOpenRecent(${i})">${vidLabel(r.name)}${vidIsOpen(r.name)?' \u2713 open':''}</button>`).join('');
 }
 async function vidForgetRecent(silent){
   const key=vidRecentKey(); if(!key) return;
@@ -22017,6 +22033,7 @@ function vidRenderBody(){
   const a=VID.clips[VID.active];
   const cfg=VID.cfg;
   const _flagIds=(VID_FLAGS||[]).map(f=>f.id);
+  vidSortClips();
   const tabs=VID.clips.map((c,i)=>`<div class="vid-clip-tab${i===VID.active?' on':''}${_flagIds.includes(c.name)?' flagged':''}" style="box-shadow:inset 6px 0 0 ${vidClipColor(c)};padding-left:13px;" onclick="vidSetActive(${i})">${vidLabel(c.name)}<span class="x" onclick="event.stopPropagation();vidRemoveClip(${i})">\u00D7</span></div>`).join('');
   const mchips=VID_METRIC_ORDER.filter(k=>!vidKeyHidden(k)).map(k=>`<div class="vid-mchip vid-mchip-big${cfg.metrics.includes(k)?' on':''}" data-vmk="${k}" onclick="vidToggleMetric('${k}')">${VID_METRICS[k].l}</div>`).join('');
   let tplRowHtml='';
@@ -22113,12 +22130,12 @@ function vidRenderBody(){
       <div class="vid-panel-hd">Curve<label><input type="checkbox" id="vidShowCurve" ${cfg.showCurve?'checked':''}> Show</label></div>
       <div class="vid-stack"><label><input type="checkbox" id="vidCurveAvg5" ${cfg.curveAvg5?'checked':''}> Avg 5</label><div class="vid-slider"><span>Opacity</span><input type="range" id="vidCurveOpacity" min="0" max="100" value="${Math.round(cfg.curveOpacity*100)}"></div>${tplRowHtml}</div>
     </div>
-    <div class="vid-panel vp-1" id="vidCropPanel">
+    <div class="vid-panel vp-2" id="vidCropPanel">
       <div class="vid-panel-hd">Crop</div>
       <div class="vid-stack">
-        <div class="vid-slider"><span>Zoom</span><input type="range" id="vidZoom" min="40" max="400" value="${Math.round(cfg.vidZoom*100)}"></div>
-        <div class="vid-slider"><span>Left/Right</span><input type="range" id="vidPanX" min="-100" max="100" value="${cfg.vidPanX}"></div>
-        <div class="vid-slider"><span>Up/Down</span><input type="range" id="vidPanY" min="-100" max="100" value="${cfg.vidPanY}"></div>
+        <div class="vid-slider"><span>Zoom</span><div class="vid-nrow"><button type="button" class="vid-nb" onclick="vidCropNudge('z',-1)">−</button><input type="range" id="vidZoom" min="40" max="400" value="${Math.round(cfg.vidZoom*100)}"><button type="button" class="vid-nb" onclick="vidCropNudge('z',1)">+</button></div></div>
+        <div class="vid-slider"><span>Left/Right</span><div class="vid-nrow"><button type="button" class="vid-nb" onclick="vidCropNudge('x',-1)">−</button><input type="range" id="vidPanX" min="-100" max="100" value="${cfg.vidPanX}"><button type="button" class="vid-nb" onclick="vidCropNudge('x',1)">+</button></div></div>
+        <div class="vid-slider"><span>Up/Down</span><div class="vid-nrow"><button type="button" class="vid-nb" onclick="vidCropNudge('y',-1)">−</button><input type="range" id="vidPanY" min="-100" max="100" value="${cfg.vidPanY}"><button type="button" class="vid-nb" onclick="vidCropNudge('y',1)">+</button></div></div>
       </div>
     </div>
   </div></details>
@@ -23496,6 +23513,8 @@ function vidWireDrag(){
   };
   cv.onpointerup=end; cv.onpointercancel=()=>{ VID.drag=null; VID._pts={}; cv.classList.remove('drag'); };
 }
+/* 4 Dec: fine steps on the crop sliders: zoom 1%, move 1 */
+function vidCropNudge(k,d){const c=VID.cfg;if(k==='z'){vidZoomTo((Math.round(c.vidZoom*100)+d)/100);return;}if(k==='x')c.vidPanX=clamp(Math.round(c.vidPanX)+d,-100,100);else c.vidPanY=clamp(Math.round(c.vidPanY)+d,-100,100);vidZoomUI();vidApplyVideoStyle();vidDraw();}
 function vidZoomTo(z){VID.cfg.vidZoom=clamp(Math.round(z*100)/100,0.4,4);vidZoomUI();vidApplyVideoStyle();vidDraw();}
 
 
