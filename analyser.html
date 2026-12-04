@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_22">
+<meta name="br-build" content="Analyser_261204_23">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21839,7 +21839,7 @@ function vidRenderBody(){
     <div class="vid-panel vp-1" id="vidCropPanel">
       <div class="vid-panel-hd">Crop</div>
       <div class="vid-stack">
-        <div class="vid-slider"><span>Zoom</span><input type="range" id="vidZoom" min="100" max="220" value="${Math.round(cfg.vidZoom*100)}"></div>
+        <div class="vid-slider"><span>Zoom</span><input type="range" id="vidZoom" min="40" max="220" value="${Math.round(cfg.vidZoom*100)}"></div>
         <div class="vid-slider"><span>Left/Right</span><input type="range" id="vidPanX" min="-50" max="50" value="${cfg.vidPanX}"></div>
         <div class="vid-slider"><span>Up/Down</span><input type="range" id="vidPanY" min="-50" max="50" value="${cfg.vidPanY}"></div>
       </div>
@@ -23212,6 +23212,18 @@ function vidSecRange(a){
   return {t0:t0, t1:t1};
 }
 function vidExport(){ vidExportOpen('webm'); }
+/* 4 Dec: the picture in the output. 100% zoom fills the frame (cropping to its shape); zoom in
+   to crop more, zoom out to see all of it (e.g. a landscape clip in a portrait video) - the
+   space around it is a blurred, darkened copy of the same picture. Pan moves it. */
+function vidPaintPic(c,Ow,Oh,el,Vw,Vh,z,panX,panY){
+  if(!Vw||!Vh)return;
+  const s0=Math.max(Ow/Vw,Oh/Vh),s=s0*z,dw=Vw*s,dh=Vh*s;
+  const dx=(Ow-dw)/2+panX/100*dw, dy=(Oh-dh)/2+panY/100*dh;
+  if(dx>0.5||dy>0.5||dx+dw<Ow-0.5||dy+dh<Oh-0.5){
+    try{ c.save(); c.filter='blur('+Math.round(Math.max(Ow,Oh)/40)+'px) brightness(0.45)'; const bw=Vw*s0*1.1,bh=Vh*s0*1.1; c.drawImage(el,(Ow-bw)/2,(Oh-bh)/2,bw,bh); c.restore(); }catch(e){ try{c.restore();}catch(er){} }
+  }
+  try{ c.drawImage(el,dx,dy,dw,dh); }catch(e){}
+}
 /* 4 Dec: output size for the chosen shape. Original keeps the video's own size. */
 function vidExportDims(Vw,Vh){
   const asp=VID.cfg.expAsp||'orig';if(asp==='orig')return [Vw,Vh];
@@ -23346,13 +23358,7 @@ function vidExportFrame(){
 
   const z=VID.cfg.vidZoom||1, panX=VID.cfg.vidPanX||0, panY=VID.cfg.vidPanY||0;
   const Vw=el.videoWidth, Vh=el.videoHeight;
-  const sw=Vw/z, sh=Vh/z;
-  let sx=Vw*(0.5*(1-1/z) - panX/100);
-  let sy=Vh*(0.5*(1-1/z) - panY/100);
-  /* 4 Dec: landscape / portrait / square - crop the (zoomed) picture to the output's shape, centred */
-  let cw=sw, ch=sh; const ra=Ow/Oh;
-  if(Math.abs(cw/ch-ra)>0.01){ if(cw/ch>ra){ const n=ch*ra; sx+=(cw-n)/2; cw=n; } else { const n=cw/ra; sy+=(ch-n)/2; ch=n; } }
-  try{ cctx.drawImage(el, sx,sy,cw,ch, 0,0,Ow,Oh); }catch(e){}
+  vidPaintPic(cctx,Ow,Oh,el,Vw,Vh,z,panX,panY);
 
   const st=vidCurrent();
   if(st && st.idx>=0){
@@ -23444,13 +23450,7 @@ function vidExportPaint(cctx,Ow,Oh,el){
   cctx.fillStyle='#000'; cctx.fillRect(0,0,Ow,Oh);
   const z=VID.cfg.vidZoom||1, panX=VID.cfg.vidPanX||0, panY=VID.cfg.vidPanY||0;
   const Vw=el.videoWidth, Vh=el.videoHeight;
-  const sw=Vw/z, sh=Vh/z;
-  let sx=Vw*(0.5*(1-1/z) - panX/100);
-  let sy=Vh*(0.5*(1-1/z) - panY/100);
-  /* 4 Dec: landscape / portrait / square - crop the (zoomed) picture to the output's shape, centred */
-  let cw=sw, ch=sh; const ra=Ow/Oh;
-  if(Math.abs(cw/ch-ra)>0.01){ if(cw/ch>ra){ const n=ch*ra; sx+=(cw-n)/2; cw=n; } else { const n=cw/ra; sy+=(ch-n)/2; ch=n; } }
-  try{ cctx.drawImage(el, sx,sy,cw,ch, 0,0,Ow,Oh); }catch(e){}
+  vidPaintPic(cctx,Ow,Oh,el,Vw,Vh,z,panX,panY);
   const st=vidCurrent();
   if(st && st.idx>=0){
     if(VID.cfg.showBox){ cctx.globalAlpha=1; vidDrawBox(cctx,Ow,Oh,st); }
