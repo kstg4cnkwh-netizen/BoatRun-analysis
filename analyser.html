@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_23">
+<meta name="br-build" content="Analyser_261204_24">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21838,6 +21838,7 @@ function vidRenderBody(){
 
     <div class="vid-panel vp-1" id="vidCropPanel">
       <div class="vid-panel-hd">Crop</div>
+      <div class="vid-row" style="margin-bottom:6px;flex-wrap:wrap;gap:4px;">${[['orig','Original'],['land','16:9'],['port','9:16'],['sq','1:1']].map(o=>'<button class="vid-clip-tab" data-vshape="'+o[0]+'" style="'+((cfg.expAsp||'orig')===o[0]?'background:var(--b);color:#000;border-color:var(--b);':'')+'">'+o[1]+'</button>').join('')}</div>
       <div class="vid-stack">
         <div class="vid-slider"><span>Zoom</span><input type="range" id="vidZoom" min="40" max="220" value="${Math.round(cfg.vidZoom*100)}"></div>
         <div class="vid-slider"><span>Left/Right</span><input type="range" id="vidPanX" min="-50" max="50" value="${cfg.vidPanX}"></div>
@@ -21907,6 +21908,8 @@ function vidRenderBody(){
   on('vidShowCurve','onchange',e=>{ cfg.showCurve=e.target.checked; vidDraw(); });
   on('vidCurveOpacity','oninput',e=>{ cfg.curveOpacity=e.target.value/100; vidDraw(); });
   on('vidOpacity','oninput',e=>{ cfg.opacity=e.target.value/100; vidDraw(); });
+  /* 4 Dec: the video box in the shape it will be exported in */
+  document.querySelectorAll('[data-vshape]').forEach(b=>b.onclick=()=>{cfg.expAsp=b.dataset.vshape;document.querySelectorAll('[data-vshape]').forEach(x=>{const on=x.dataset.vshape===cfg.expAsp;x.style.background=on?'var(--b)':'';x.style.color=on?'#000':'';x.style.borderColor=on?'var(--b)':'';});vidSizeOverlay();vidDraw();});
   on('vidZoom','oninput',e=>{ cfg.vidZoom=e.target.value/100; vidApplyVideoStyle(); vidDraw(); });
   on('vidPanX','oninput',e=>{ cfg.vidPanX=+e.target.value; vidApplyVideoStyle(); vidDraw(); });
   on('vidPanY','oninput',e=>{ cfg.vidPanY=+e.target.value; vidApplyVideoStyle(); vidDraw(); });
@@ -22507,11 +22510,27 @@ function vidProbeTime(file){
 }
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
+function vidShape(){ const a=VID.cfg&&VID.cfg.expAsp; return a&&a!=='orig'?a:null; }
 function vidSizeOverlay(){
   const stage=document.getElementById('vidstage');
   const cv=document.getElementById('vidOverlay');
   const el=document.getElementById('vidEl');
   if(!stage||!cv||!el) return;
+  /* 4 Dec: landscape / portrait / square box - the canvas shows the exported picture and overlay; the video plays hidden underneath */
+  const shp=vidShape();
+  if(shp&&!(document.fullscreenElement||document.webkitFullscreenElement)){
+    const sw=stage.clientWidth||640,maxH=Math.max(240,window.innerHeight*0.75);
+    let w=sw,h=sw*9/16;
+    if(shp==='port'){h=Math.min(sw*16/9,maxH);w=h*9/16;}else if(shp==='sq'){w=Math.min(sw,maxH);h=w;}
+    stage.style.height=Math.round(h)+'px';
+    el.style.position='absolute';el.style.left='0';el.style.top='0';el.style.width='100%';el.style.height='100%';el.style.opacity='0';
+    const dpr=window.devicePixelRatio||1;
+    cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+    cv.style.left=Math.round((sw-w)/2)+'px';cv.style.top='0px';cv.style.width=w+'px';cv.style.height=h+'px';
+    cv._dpr=dpr;cv._w=w;cv._h=h;cv._shape=true;
+    return;
+  }
+  if(cv._shape){ stage.style.height='';['position','left','top','width','height','opacity'].forEach(k=>el.style[k]='');cv._shape=false; }
   const bw=el.clientWidth||stage.clientWidth||640;
   const bh=el.clientHeight||(bw*9/16);
   let w=bw, h=bh, ox=0, oy=0;
@@ -22716,6 +22735,7 @@ function vidDraw(){
   const dpr=cv._dpr||1, W=cv._w, H=cv._h;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
+  if(cv._shape){ const el=document.getElementById('vidEl'),c=VID.cfg; ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H); if(el&&el.videoWidth) vidPaintPic(ctx,W,H,el,el.videoWidth,el.videoHeight,c.vidZoom||1,c.vidPanX||0,c.vidPanY||0); }
 
   const upd=document.getElementById('vidRead');
   const st=vidCurrent();
