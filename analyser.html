@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_43">
+<meta name="br-build" content="Analyser_261204_45">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18323,7 +18323,9 @@ function gapiOthers(acts,S,onSess,getList,setList,dayKey){
   const listOf=k=>touched[k]||getList(k).slice();
   /* items whose activity is now on a session: remove */
   const cut=Date.now()-60*86400e3;
-  acts.forEach(a=>{if(a&&a.t&&onSess.has(String(a.id))){const k=dayKey(a.t),L=listOf(k),keep=L.filter(x=>String(x.gid)!==String(a.id));if(keep.length!==L.length){touched[k]=keep;n++;}}});
+  /* 4 Dec: also remove one that overlaps a BoatRun session - it was added before the session reached this device, and is the same row (it was counted twice) */
+  const onBoat=a=>{const e=a.t+(+(a.dur||a.fitDur||0))*1000;return span.some(([s,f])=>a.t<f&&e>s);};
+  acts.forEach(a=>{if(a&&a.t&&(onSess.has(String(a.id))||onBoat(a))){const k=dayKey(a.t),L=listOf(k),keep=L.filter(x=>String(x.gid)!==String(a.id));if(keep.length!==L.length){touched[k]=keep;n++;}}});
   acts.forEach(a=>{
     if(!a||!a.t||a.t<cut||a.dev===false||onSess.has(String(a.id))||gcSkipped(a.id))return;   // deleted by the user: see gcRestoreModal
     const dur=+(a.dur||a.fitDur||0),end=a.t+dur*1000;
@@ -18749,7 +18751,7 @@ function tlCardBind(){
 function tlSetSess(key,patch){SESS_LOAD[key]={...(SESS_LOAD[key]||{}),...patch,rev:Date.now()};tlSaveSess();renderLoadPanel();}
 /* ══ 4 Dec: DAILY CHECK-IN in the Analyser - the same check-in as the phone (sleep, soreness, energy, resting HR, HRV)
    plus BODY WEIGHT for watts per kg. Saved into the same wellness record, so the phone sees it and the other way round. ══ */
-function anWellBtnHtml(){const done=!!(WELLNESS[_dayKey(Date.now())]);return '<button type="button" id="sz-checkin" onclick="anWellOpen()" style="display:block;width:100%;margin:0 0 10px;padding:'+(done?'8px':'12px')+' 10px;border-radius:10px;border:'+(done?'1.5px solid var(--border)':'none')+';background:'+(done?'transparent':'#27ae60')+';color:'+(done?'var(--muted)':'#fff')+';font-size:'+(done?'11px':'13px')+';font-weight:800;letter-spacing:.05em;cursor:pointer;">'+(done?'✓ CHECK-IN DONE · EDIT':'TODAY’S CHECK-IN · SLEEP · SORENESS · ENERGY · WEIGHT')+'</button>';}
+function anWellBtnHtml(){const done=!!(WELLNESS[_dayKey(Date.now())]);return '<button type="button" id="sz-checkin" onclick="anWellOpen()" style="display:block;width:100%;margin:0 0 10px;padding:'+(done?'8px':'12px')+' 10px;border-radius:10px;border:'+(done?'1.5px solid rgba(255,255,255,.3)':'none')+';background:'+(done?'transparent':'#27ae60')+';color:'+(done?'rgba(255,255,255,.6)':'#fff')+';font-size:'+(done?'11px':'13px')+';font-weight:800;letter-spacing:.05em;cursor:pointer;">'+(done?'✓ CHECK-IN DONE · EDIT':'TODAY’S CHECK-IN · SLEEP · SORENESS · ENERGY · WEIGHT')+'</button>';}
 function anWellBtnRefresh(){const b=document.getElementById('sz-checkin');if(b)b.outerHTML=anWellBtnHtml();}
 function anWellSrcName(s){return s==='garmin'?'Garmin':s==='icu'?'intervals.icu':s==='health'?'Apple Health / Health Connect':'your watch';}
 /* latest weight on or before a day (kg), from the check-ins */
