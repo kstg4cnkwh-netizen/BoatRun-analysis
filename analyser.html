@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_28">
+<meta name="br-build" content="Analyser_261204_31">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -444,13 +444,14 @@ body.light .hdrname{color:#fff;}
   #videosec{display:none;}
   #vidStageWrap{display:flex;flex-direction:column;}
   #vidStageWrap #vidstage{margin:0 auto;}
+  #vidShapeBar{display:flex;position:absolute;top:8px;left:8px;z-index:6;gap:4px;padding:4px;border-radius:18px;background:rgba(0,0,0,.6);line-height:normal;}#_vpv #vidShapeBar{display:flex;}#vidShapeBar .vid-clip-tab{min-height:30px;padding:0 10px;font-size:12px;}
   .vid-pv-hd{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;margin:14px 0 4px;}.vid-pv-hd span{width:22px;height:22px;border-radius:11px;background:var(--b);color:#000;display:flex;align-items:center;justify-content:center;font-size:11px;}
   #vidstage{position:relative;width:100%;max-width:100%;overflow:hidden;background:#000;border-radius:10px;line-height:0;}
   #vidstage video{display:block;width:100%;height:auto;}
   .vid-grip{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:9px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.55);background-color:rgba(0,0,0,.55);background-image:linear-gradient(135deg,transparent 40%,#fff 40%,#fff 50%,transparent 50%,transparent 60%,#fff 60%,#fff 70%,transparent 70%);cursor:nwse-resize;touch-action:none;pointer-events:auto;z-index:8;display:block;}
   #vidStageWrap:fullscreen .vid-grip{display:none;}
   #vidStageWrap:-webkit-full-screen .vid-grip{display:none;}
-  #vidOverlay{position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:grab;}
+  #vidOverlay{position:absolute;top:0;left:0;width:100%;height:100%;touch-action:pan-y;}#_vpv #vidOverlay{touch-action:none;cursor:grab;}
   #vidOverlay.drag{cursor:grabbing;}
   .vid-empty{padding:8px 14px;text-align:center;color:var(--muted);font-size:12px;}
   .vid-ctrls{display:flex;flex-direction:column;gap:10px;margin-top:10px;font-size:11px;}
@@ -466,6 +467,7 @@ body.light .hdrname{color:#fff;}
   .vid-mchips{display:flex;flex-wrap:wrap;gap:5px;}
   .vid-mchip{background:var(--s2);border:1px solid var(--border);color:var(--muted);border-radius:14px;padding:3px 10px;font-size:10px;cursor:pointer;user-select:none;}
   .vid-mchip.on{background:var(--b);color:#000;border-color:var(--b);}
+  .vid-mchip.vid-mchip-big{font-size:13px;padding:8px 14px;min-height:20px;font-weight:700;}
   .vid-slider{display:flex;align-items:center;gap:5px;}
   .vid-slider span{color:var(--muted);min-width:54px;}
   .vid-slider input[type=range]{width:96px;accent-color:var(--b);}
@@ -2330,9 +2332,9 @@ async function pullPrefsAndApply() {
       applyTileOrder(prefs.tiles.order);
     }
   }
-  if (Array.isArray(prefs.vidMetrics)) {
-    VID.cfg.metrics = prefs.vidMetrics.filter(k => typeof k === 'string');
-    try { localStorage.setItem('an_vid_metrics', JSON.stringify(VID.cfg.metrics)); } catch {}
+  if (Array.isArray(prefs.vidMetrics2)) {
+    VID.cfg.metrics = prefs.vidMetrics2.filter(k => typeof k === 'string');
+    try { localStorage.setItem('an_vid_metrics2', JSON.stringify(VID.cfg.metrics)); } catch {}
     try { if (VID.built && VID.clips.length) vidRenderBody(); } catch {}
   }
   if (prefs.squadPws && typeof prefs.squadPws === 'object') {
@@ -21312,7 +21314,7 @@ const VID = {
   drag: null,    // 'box' | 'curve' | null
   dragDX: 0, dragDY: 0,
   cfg: {
-    metrics: (()=>{ try{ const m=JSON.parse(localStorage.getItem('an_vid_metrics')||'null'); if(Array.isArray(m)) return m.filter(k=>typeof k==='string'); }catch(e){} return ['rate','pace','dps']; })(),
+    metrics: (()=>{ try{ const m=JSON.parse(localStorage.getItem('an_vid_metrics2')||'null'); if(Array.isArray(m)) return m.filter(k=>typeof k==='string'); }catch(e){} return ['pace','rate']; })(),
     showCurve: true, showBox: true,
     curveX: 100, curveY: 0, curveScale: 1,
     boxX: 0, boxY: 0, boxScale: 1,
@@ -21320,6 +21322,7 @@ const VID = {
     vidWidth: 100, vidZoom: 1, vidPanX: 0, vidPanY: 0,
     curveAvg5: true, rate: 1,
     showTpl: false, tplIdx: -1,
+    expAsp: (()=>{ try{ return localStorage.getItem('an_vid_asp')||'orig'; }catch(e){ return 'orig'; } })(),
     hideCtrls: (()=>{ try{ return localStorage.getItem('an_vid_hidectrls')==='1'; }catch(e){ return false; } })(),
   }
 };
@@ -21701,7 +21704,7 @@ function vidAddClip(file, handle){
   VID.active=VID.clips.length-1;
   vidRememberClip(file, handle);
   /* 4 Dec: video opened - close step 1 and go to Sync (or the stretch if it was synced before) */
-  VID.stepOpen=Object.assign(VID.stepOpen||{},savedSync!=null?{videos:false,sync:false,stretch:true}:{videos:false,sync:true});
+  VID.stepOpen=Object.assign(VID.stepOpen||{},savedSync!=null?{videos:false,sync:false,numbers:true}:{videos:false,sync:true});
   if(VID.clips.length===1){
     const xm=document.getElementById('xmode');
     if(xm && xm.value!=='time'){ VID._autoXmode=xm.value; xm.value='time'; schedRender(); }
@@ -21778,7 +21781,7 @@ function vidRenderBody(){
   const cfg=VID.cfg;
   const _flagIds=(VID_FLAGS||[]).map(f=>f.id);
   const tabs=VID.clips.map((c,i)=>`<div class="vid-clip-tab${i===VID.active?' on':''}${_flagIds.includes(c.name)?' flagged':''}" style="box-shadow:inset 6px 0 0 ${vidClipColor(c)};padding-left:13px;" onclick="vidSetActive(${i})">${vidLabel(c.name)}<span class="x" onclick="event.stopPropagation();vidRemoveClip(${i})">\u00D7</span></div>`).join('');
-  const mchips=VID_METRIC_ORDER.filter(k=>!vidKeyHidden(k)).map(k=>`<div class="vid-mchip${cfg.metrics.includes(k)?' on':''}" onclick="vidToggleMetric('${k}')">${VID_METRICS[k].l}</div>`).join('');
+  const mchips=VID_METRIC_ORDER.filter(k=>!vidKeyHidden(k)).map(k=>`<div class="vid-mchip vid-mchip-big${cfg.metrics.includes(k)?' on':''}" data-vmk="${k}" onclick="vidToggleMetric('${k}')">${VID_METRICS[k].l}</div>`).join('');
   let tplRowHtml='';
   if(isPro()){
     const _tl = (typeof tplOpen!=='undefined' && tplOpen) ? tplOpen : [];
@@ -21812,6 +21815,7 @@ function vidRenderBody(){
       <video id="vidEl" playsinline preload="metadata"></video>
       <canvas id="vidOverlay"></canvas>
       <div id="vidSizeGrip" class="vid-grip" title="Resize video"></div>
+      <div id="vidShapeBar">${[['orig','Original'],['land','Landscape'],['port','Portrait'],['sq','Square']].map(o=>chip((cfg.expAsp||'orig')===o[0],o[1],'data-vshape="'+o[0]+'"')).join('')}</div>
     </div>
     <div class="vid-transport">
       <button class="vid-play" id="vidPlayBtn">▶</button>
@@ -21835,7 +21839,7 @@ function vidRenderBody(){
       <span class="vid-mini">Line up the numbers</span>
       <button class="vid-clip-tab" onclick="vidNudge(-1)">−1 s</button><button class="vid-clip-tab" onclick="vidNudge(-0.2)">−0.2 s</button><button class="vid-clip-tab" onclick="vidNudge(0.2)">+0.2 s</button><button class="vid-clip-tab" onclick="vidNudge(1)">+1 s</button>
       <label class="vid-mini">Offset <input class="vid-num" id="vidOffset" type="number" step="0.1" value="${a.offset}" style="width:70px;"> s</label>
-      <button class="vid-clip-tab" id="vidSaveSyncBtn" onclick="vidSaveSync();vidStepGo('stretch')" style="margin-left:auto;background:var(--b);color:#000;border-color:var(--b);">✔ Save</button>
+      <button class="vid-clip-tab" id="vidSaveSyncBtn" onclick="vidSaveSync();vidStepGo('numbers')" style="margin-left:auto;background:var(--b);color:#000;border-color:var(--b);">✔ Save</button>
     </div>
     <details style="margin-top:8px;"><summary class="vid-mini" style="cursor:pointer;">More ways to sync</summary>
       <div class="vid-row" style="margin-top:6px;">${segB('auto','From the clip time')}${segB('chart','Pick a catch on the chart')}${segB('code','Type the time')}<div class="vid-read" id="vidRead" style="margin-left:auto;">—</div></div>
@@ -21843,6 +21847,7 @@ function vidRenderBody(){
       <div class="vid-row" data-segbody="chart" style="margin-top:6px;${segS('chart')}"><button class="vid-clip-tab" id="vidSyncBtn">⌖ Pick on chart</button><span class="vid-mini">Pause on a catch, tap it on the chart</span></div>
       <div class="vid-row" data-segbody="code" style="margin-top:6px;${segS('code')}"><input class="vid-num" id="vidCodeT" type="text" inputmode="decimal" placeholder="hh:mm:ss.s" style="width:96px;"><button class="vid-clip-tab" onclick="vidCodeManual()">Use</button></div>
     </details>`)+
+  vidStep('numbers','Numbers on the video',vidMetricSum(),`<div class="vid-mchips">${mchips}</div><div class="vid-mini" style="margin-top:6px;">Tap to show or hide. They appear in the order you pick them.</div>`)+
   vidStep('stretch','Choose the stretch',B.t1>B.t0?vidSecFmt(B.t0)+' to '+vidSecFmt(B.t1):'Whole video',`
     <div class="vid-row" style="flex-wrap:wrap;gap:6px;">
       <button class="vid-clip-tab" id="vidSecSelBtn" style="background:var(--b);color:#000;border-color:var(--b);">Use the section highlighted on the stroke chart</button>
@@ -21858,15 +21863,14 @@ function vidRenderBody(){
     <span class="vid-mini" style="margin-left:6px;">Shows exactly how the video will look. Trim it and make it there.</span>`)+
   `<div id="vidPvBox" style="display:none;">
   <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
-    <span class="vid-mini">Shape</span>${[['orig','Original'],['land','Landscape'],['port','Portrait'],['sq','Square']].map(o=>chip((cfg.expAsp||'orig')===o[0],o[1],'data-vshape="'+o[0]+'"')).join('')}
+    <span class="vid-mini">Pick the shape on the video</span>
     <button class="vid-clip-tab" id="vidZoomReset" style="margin-left:auto;">Reset zoom</button><span class="vid-mini" id="vidZoomTxt">Zoom ${Math.round((cfg.vidZoom||1)*100)}%</span>
   </div>
-  <div class="vid-mini" style="margin-top:4px;">Drag the picture to move it, pinch or scroll to zoom. Drag the numbers or the curve to place them; drag a corner to resize.</div>
+  <div class="vid-mini" style="margin-top:4px;">Drag the picture to move it, pinch to zoom. Drag the numbers or the curve to place them; drag a corner to resize.</div>
   <details style="margin-top:8px;"><summary class="vid-mini" style="cursor:pointer;">More: numbers, curve and crop</summary>
   <div class="vid-ctrls" id="vidCtrls">
     <div class="vid-panel vp-2">
       <div class="vid-panel-hd">Numbers<label><input type="checkbox" id="vidShowBox" ${cfg.showBox?'checked':''}> Show</label></div>
-      <div class="vid-mchips">${mchips}</div>
       <div class="vid-row" style="margin-top:6px;"><div class="vid-slider"><span>Opacity</span><input type="range" id="vidOpacity" min="0" max="100" value="${Math.round(cfg.opacity*100)}"></div></div>
     </div>
     <div class="vid-panel vp-1">
@@ -21882,9 +21886,9 @@ function vidRenderBody(){
       </div>
     </div>
   </div></details>
-  <div class="vid-pv-hd"><span>5</span>Trim</div>
+  <div class="vid-pv-hd"><span>6</span>Trim</div>
   <div id="vidTrim"></div>
-  <div class="vid-pv-hd"><span>6</span>Create video</div>
+  <div class="vid-pv-hd"><span>7</span>Create video</div>
     <div class="vid-row" style="flex-wrap:wrap;gap:6px;"><span class="vid-mini">Size</span>${chip((cfg.expRes||'1080')==='1080','1080p','data-vres="1080"')}${chip(cfg.expRes==='4k','4K','data-vres="4k"')}<span class="vid-mini" id="vidOutInfo"></span></div>
     <div class="vid-row" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
       <button class="vid-clip-tab" id="vidExportMp4Btn" style="background:var(--b);color:#000;border-color:var(--b);font-weight:800;min-height:40px;padding:0 18px;">⬇ Make MP4 video</button>
@@ -21919,7 +21923,7 @@ function vidRenderBody(){
   on('vidCurveOpacity','oninput',e=>{ cfg.curveOpacity=e.target.value/100; vidDraw(); });
   on('vidOpacity','oninput',e=>{ cfg.opacity=e.target.value/100; vidDraw(); });
   /* 4 Dec: the video box in the shape it will be exported in */
-  document.querySelectorAll('[data-vshape]').forEach(b=>b.onclick=()=>{cfg.expAsp=b.dataset.vshape;setTimeout(vidOutInfo,0);document.querySelectorAll('[data-vshape]').forEach(x=>{const on=x.dataset.vshape===cfg.expAsp;x.style.background=on?'var(--b)':'';x.style.color=on?'#000':'';x.style.borderColor=on?'var(--b)':'';});vidSizeOverlay();vidDraw();});
+  document.querySelectorAll('[data-vshape]').forEach(b=>b.onclick=()=>{cfg.expAsp=b.dataset.vshape;try{localStorage.setItem('an_vid_asp',cfg.expAsp);}catch(e){}setTimeout(vidOutInfo,0);{const sm=document.querySelector('#vidBody details[data-vstep="preview"] summary span:nth-child(3)');if(sm)sm.textContent={orig:'Original',land:'Landscape',port:'Portrait',sq:'Square'}[cfg.expAsp];}document.querySelectorAll('[data-vshape]').forEach(x=>{const on=x.dataset.vshape===cfg.expAsp;x.style.background=on?'var(--b)':'';x.style.color=on?'#000':'';x.style.borderColor=on?'var(--b)':'';});vidSizeOverlay();vidDraw();});
   on('vidZoom','oninput',e=>vidZoomTo(e.target.value/100));
   on('vidPanX','oninput',e=>{ cfg.vidPanX=+e.target.value; vidApplyVideoStyle(); vidDraw(); });
   on('vidPanY','oninput',e=>{ cfg.vidPanY=+e.target.value; vidApplyVideoStyle(); vidDraw(); });
@@ -21991,7 +21995,7 @@ function vidRenderBody(){
 }
 /* 4 Dec: a step box (open unless closed by the user); summary on the right */
 function vidStep(id,title,sum,inner){
-  VID.stepOpen=VID.stepOpen||{};const n={videos:1,sync:2,stretch:3,preview:4}[id]||'';
+  VID.stepOpen=VID.stepOpen||{};const n={videos:1,sync:2,numbers:3,stretch:4,preview:5}[id]||'';
   const open=VID.stepOpen[id]!==false;
   return '<details class="vid-step" data-vstep="'+id+'"'+(open?' open':'')+' style="margin:0 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--s1);"><summary style="list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 12px;font-weight:800;font-size:13px;"><span style="width:24px;height:24px;border-radius:12px;background:var(--b);color:#000;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;">'+n+'</span><span>'+title+'</span><span style="margin-left:auto;font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%;">'+(sum||'')+'</span><span aria-hidden="true" style="color:var(--muted);">\u25BE</span></summary><div style="padding:0 12px 12px;">'+inner+'</div></details>';
 }
@@ -22004,8 +22008,9 @@ function vidStepWire(body){
     requestAnimationFrame(()=>{vidSizeOverlay();vidDraw();});}));
 }
 /* 4 Dec: finished one step - close it and open the next */
+function vidMetricSum(){const m=VID.cfg.metrics.filter(k=>VID_METRICS[k]&&!vidKeyHidden(k));return m.length?m.map(k=>VID_METRICS[k].l).join(', '):'None';}
 function vidStepGo(to){
-  VID.stepOpen=VID.stepOpen||{};const order=['videos','sync','stretch','preview'],k=order.indexOf(to);
+  VID.stepOpen=VID.stepOpen||{};const order=['videos','sync','numbers','stretch','preview'],k=order.indexOf(to);
   order.forEach((id,j)=>{if(j<k)VID.stepOpen[id]=false;});VID.stepOpen[to]=true;
   document.querySelectorAll('#vidBody details[data-vstep]').forEach(d=>{const v=VID.stepOpen[d.dataset.vstep];if(v!=null&&d.open!==v)d.open=v;});
   requestAnimationFrame(()=>{vidSizeOverlay();vidDraw();});
@@ -22179,10 +22184,13 @@ function vidChartSync(cx){
 function vidToggleMetric(k){
   const m=VID.cfg.metrics; const i=m.indexOf(k);
   if(i>=0) m.splice(i,1); else m.push(k);
-  try{ localStorage.setItem('an_vid_metrics', JSON.stringify(m)); }catch(e){}
+  try{ localStorage.setItem('an_vid_metrics2', JSON.stringify(m)); }catch(e){}
   clearTimeout(vidToggleMetric._t);
-  if(AnalyserDrive.isSignedIn()) vidToggleMetric._t=setTimeout(()=>{ AnalyserDrive.pushPrefs({ vidMetrics: VID.cfg.metrics.slice() }).catch(()=>{}); },1500);
-  vidRenderBody();
+  if(AnalyserDrive.isSignedIn()) vidToggleMetric._t=setTimeout(()=>{ AnalyserDrive.pushPrefs({ vidMetrics2: VID.cfg.metrics.slice() }).catch(()=>{}); },1500);
+  /* 4 Dec: update in place - no rebuild, so the preview window stays open */
+  document.querySelectorAll('[data-vmk]').forEach(x=>x.classList.toggle('on',m.includes(x.dataset.vmk)));
+  const sm=document.querySelector('#vidBody details[data-vstep="numbers"] summary span:nth-child(3)');if(sm)sm.textContent=vidMetricSum();
+  vidDraw();
 }
 
 function vidApplyVideoStyle(){
@@ -22384,7 +22392,7 @@ async function vidApplyCodeOffset(a,off,how){
   const n=await vidChainFrom(a);
   const k=await vidClockFrom(a);
   vidCodeMsg('synced from code');
-  vidStepGo('stretch');
+  vidStepGo('numbers');
   toast('\u2714 Synced from code (offset '+a.offset+'s, '+how+')'+(n?' \u00B7 '+n+' chapter'+(n>1?'s':'')+' chained':'')+(k?' \u00B7 '+k+' other clip'+(k>1?'s':'')+' from camera clock':''),4200);
   vidSaveSync();
 }
@@ -22593,7 +22601,7 @@ function vidProbeTime(file){
 }
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
-function vidShape(){ const a=VID.cfg&&VID.cfg.expAsp; return VID.inPreview&&a&&a!=='orig'?a:null; }
+function vidShape(){ const a=VID.cfg&&VID.cfg.expAsp; return a&&a!=='orig'?a:null; }   /* 4 Dec: the main player shows the chosen shape too; the preview opens in it */
 function vidSizeOverlay(){
   const stage=document.getElementById('vidstage');
   const cv=document.getElementById('vidOverlay');
@@ -23172,12 +23180,12 @@ function vidWireDrag(){
     /* 4 Dec: empty space moves the picture; two fingers zoom */
     VID._pts=VID._pts||{};VID._pts[e.pointerId]={x,y};
     const ids=Object.keys(VID._pts);
-    if(ids.length===2){const p=VID._pts[ids[0]],q=VID._pts[ids[1]];VID.drag='pinch';VID._pd0=Math.max(10,Math.hypot(p.x-q.x,p.y-q.y));VID._pz0=VID.cfg.vidZoom;VID._tapMoved=true;}
-    else if(!VID.drag){VID.drag='pan';VID._px0=VID.cfg.vidPanX;VID._py0=VID.cfg.vidPanY;}
+    if(ids.length===2&&VID.inPreview){const p=VID._pts[ids[0]],q=VID._pts[ids[1]];VID.drag='pinch';VID._pd0=Math.max(10,Math.hypot(p.x-q.x,p.y-q.y));VID._pz0=VID.cfg.vidZoom;VID._tapMoved=true;}
+    else if(!VID.drag&&VID.inPreview){VID.drag='pan';VID._px0=VID.cfg.vidPanX;VID._py0=VID.cfg.vidPanY;}
     if(VID.drag) cv.classList.add('drag');
     try{ cv.setPointerCapture(e.pointerId); }catch(_){}
   };
-  cv.onwheel=e=>{e.preventDefault();vidZoomTo(VID.cfg.vidZoom*(e.deltaY<0?1.06:1/1.06));};
+  cv.onwheel=e=>{if(!VID.inPreview||!e.ctrlKey)return;e.preventDefault();vidZoomTo(VID.cfg.vidZoom*Math.exp(-e.deltaY*0.01));};
   cv.onpointermove=e=>{
     const rect=cv.getBoundingClientRect();
     const x=(e.clientX-rect.left), y=(e.clientY-rect.top);
@@ -23200,7 +23208,7 @@ function vidWireDrag(){
     vidDraw();
   };
   const end=e=>{
-    const wasDrag=VID.drag;
+    const wasDrag=VID.drag;if(!VID.inPreview&&VID._pts&&e)delete VID._pts[e.pointerId];
     if(VID._pts&&e) delete VID._pts[e.pointerId];
     if(wasDrag==='pinch'&&VID._pts&&Object.keys(VID._pts).length){return;}
     VID.drag=null; cv.classList.remove('drag');
