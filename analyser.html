@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_12">
+<meta name="br-build" content="Analyser_261204_13">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23938,8 +23938,15 @@ const SV_ACC='#FF5A3C', SV_PACE='#2F9BFF', SV_RATE='#FFA726', SV_AVG='rgba(255,2
 const SV_NAMES=new WeakMap();
 function svBis(arr,v){let lo=0,hi=arr.length-1;if(v<=arr[0])return 0;if(v>=arr[hi])return hi;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m]<=v)lo=m;else hi=m;}return lo;}
 function svPct(v,p){if(!v.length)return 0;const s=v.slice().sort((a,b)=>a-b);return s[Math.max(0,Math.min(s.length-1,Math.round(p*(s.length-1))))];}
+/* 4 Dec: PM5 force comes in whole-lbf steps, so the raw curve is jagged. Smoothed the same
+   way as the Metrics erg curve (three passes of 1-2-1, ends kept) before it is drawn. */
+function svSmooth121(a,passes){a=a.slice();for(let p=0;p<passes;p++){const c=a.slice();for(let i=1;i<a.length-1;i++)a[i]=(c[i-1]+2*c[i]+c[i+1])/4;}return a;}
+function svSmoothForce(s){
+  if(Array.isArray(s.forceCurve)&&s.forceCurve.length>=5){const r=resampleForceCurve(svSmooth121(s.forceCurve,3));if(r&&r.length===CURVE_POINTS)return Object.assign({},s,{curve:r});}
+  return Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS?Object.assign({},s,{curve:svSmooth121(s.curve,6)}):s;
+}
 function svSec(strokesIn,color,label,FORCE){
-  const strokes=strokesIn.filter(s=>s&&s.ms!=null&&!isNaN(s.ms)&&Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS);
+  const strokes=strokesIn.filter(s=>s&&s.ms!=null&&!isNaN(s.ms)&&Array.isArray(s.curve)&&s.curve.length===CURVE_POINTS).map(s=>FORCE?svSmoothForce(s):s);
   const n=strokes.length;if(n<2)return null;
   const sT=strokes.map(s=>s.ms-strokes[0].ms);
   /* Stroke period: to the next stroke, else from its rate. */
