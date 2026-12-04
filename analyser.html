@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_20">
+<meta name="br-build" content="Analyser_261204_21">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21897,7 +21897,7 @@ function vidRenderBody(){
   el.onerror=()=>vidVideoError(el);
   el.onloadedmetadata=()=>{ const m=document.getElementById('vidErrMsg'); if(m) m.remove(); if(a._autoPending && a.probedMs && VID_SESS_T0 && !a.syncSrc){ a._autoPending=false; if(vidApplyAutoOffset(a,true)) toast('\u2714 Auto-synced from clip timestamp (offset '+a.offset+'s)',3500); } vidUpdTime(); vidSizeOverlay(); vidDraw(); };
   el.ontimeupdate=()=>{ vidUpdTime(); if(!VID.playing) vidDraw(); };
-  if(playBtn) playBtn.onclick=()=>{ if(el.paused){ const p=el.play(); if(p&&p.catch)p.catch(()=>vidVideoError(el)); } else el.pause(); };
+  if(playBtn) playBtn.onclick=()=>{ if(el.paused){ const p=vidPlayPart(el,a); if(p&&p.catch)p.catch(()=>vidVideoError(el)); } else el.pause(); };
   if(seek) seek.oninput=()=>{ if(el.duration){ el.currentTime=(seek.value/1000)*el.duration; vidDraw(); } };
 
   // control wiring
@@ -22526,9 +22526,17 @@ function vidSizeOverlay(){
   cv._dpr=dpr; cv._w=w; cv._h=h;
 }
 
+/* 4 Dec: as in Metrics - with a Start/Finish set, the preview plays only that part:
+   it starts at Start and stops at Finish */
+function vidHasPart(a){ return !!a && (a.expIn!=null || (a.expOut!=null && a.expOut>0)); }
+function vidPlayPart(el,a){
+  if(vidHasPart(a)){ const r=vidSecRange(a); if(el.currentTime<r.t0-0.05 || el.currentTime>=r.t1-0.05){ try{ el.currentTime=r.t0; }catch(e){} } }
+  return el.play();
+}
 function vidFrame(){
   if(VID.exporting){ VID.raf=null; return; }
   if(!VID.playing){ VID.raf=null; return; }
+  { const a=VID.clips[VID.active]; if(a && a.el && vidHasPart(a)){ const r=vidSecRange(a); if(a.el.currentTime>=r.t1){ a.el.pause(); try{ a.el.currentTime=r.t1; }catch(e){} } } }
   vidDraw();
   VID.raf=requestAnimationFrame(vidFrame);
 }
@@ -23045,7 +23053,7 @@ function vidWireDrag(){
     VID.drag=null; cv.classList.remove('drag');
     if(!wasDrag && !VID._tapMoved){
       const a=VID.clips[VID.active];
-      if(a&&a.el){ if(a.el.paused){ const p=a.el.play(); if(p&&p.catch)p.catch(()=>{}); } else a.el.pause(); }
+      if(a&&a.el){ if(a.el.paused){ const p=vidPlayPart(a.el,a); if(p&&p.catch)p.catch(()=>{}); } else a.el.pause(); }
     }
   };
   cv.onpointerup=end; cv.onpointercancel=()=>{ VID.drag=null; cv.classList.remove('drag'); };
