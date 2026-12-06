@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261206_62">
+<meta name="br-build" content="Analyser_261206_63">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8547,6 +8547,226 @@ function importOwnSessionsPick() {
   };
   inp.click();
 }
+/* 6 Dec: IMPORT HISTORY - old rows from a Garmin Connect or Strava data export
+   (the zip they email you), or any FIT / GPX / TCX files, become normal sessions
+   in your Drive: they show in the app's Log, count for sector PBs, Head to Head
+   and training load. Only on-water rows with a GPS track are taken. A row that
+   overlaps a session you already have (recorded on BoatRun at the same time)
+   is skipped. Big zips are read in slices, never loaded whole. */
+async function histInflate(blob, method) {
+  if (method === 0) return blob;
+  if (method !== 8) throw new Error('unsupported zip');
+  if (typeof DecompressionStream !== 'function') throw new Error('this browser cannot unzip - use Chrome');
+  return await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+}
+async function histZipEntries(blob) {
+  const tailLen = Math.min(blob.size, 66000), tail = new DataView(await blob.slice(blob.size - tailLen).arrayBuffer());
+  let e = -1; for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('not a zip file');
+  let cdCount = tail.getUint16(e + 10, true), cdSize = tail.getUint32(e + 12, true), cdOff = tail.getUint32(e + 16, true);
+  if (cdOff === 0xFFFFFFFF || cdCount === 0xFFFF) {   /* zip64 */
+    const l = e - 20; if (l < 0 || tail.getUint32(l, true) !== 0x07064b50) throw new Error('zip too large - unzip it first');
+    const r64 = Number(tail.getBigUint64(l + 8, true)), z = new DataView(await blob.slice(r64, r64 + 56).arrayBuffer());
+    cdCount = Number(z.getBigUint64(32, true)); cdSize = Number(z.getBigUint64(40, true)); cdOff = Number(z.getBigUint64(48, true));
+  }
+  const cd = new DataView(await blob.slice(cdOff, cdOff + cdSize).arrayBuffer()), out = [];
+  let p = 0;
+  for (let k = 0; k < cdCount && p + 46 <= cd.byteLength && cd.getUint32(p, true) === 0x02014b50; k++) {
+    const method = cd.getUint16(p + 10, true), nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true);
+    let comp = cd.getUint32(p + 20, true), unc = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+    let x = p + 46 + nl; const xe = x + xl;
+    while (x + 4 <= xe) { const id = cd.getUint16(x, true), sz = cd.getUint16(x + 2, true); if (id === 1) { let q = x + 4; if (unc === 0xFFFFFFFF) { unc = Number(cd.getBigUint64(q, true)); q += 8; } if (comp === 0xFFFFFFFF) { comp = Number(cd.getBigUint64(q, true)); q += 8; } if (off === 0xFFFFFFFF) { off = Number(cd.getBigUint64(q, true)); } } x += 4 + sz; }
+    out.push({ name, method, comp, off });
+    p = xe + cl;
+  }
+  return out;
+}
+async function histZipRead(blob, ent) {
+  const h = new DataView(await blob.slice(ent.off, ent.off + 30).arrayBuffer());
+  const start = ent.off + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+  return histInflate(blob.slice(start, start + ent.comp), ent.method);
+}
+/* walks files, zips inside zips and .gz, and hands every FIT / GPX / TCX to fn(name, blob) */
+async function histWalk(name, blob, fn, depth) {
+  const n = String(name || '').toLowerCase();
+  if (/\.zip$/.test(n)) {
+    if ((depth || 0) > 3) return;
+    for (const ent of await histZipEntries(blob)) {
+      if (/\/$/.test(ent.name) || /(^|\/)(__macosx|\.)/i.test(ent.name)) continue;
+      if (!/\.(zip|fit|gpx|tcx)(\.gz)?$/i.test(ent.name)) continue;
+      let b; try { b = await histZipRead(blob, ent); } catch (e) { continue; }
+      await histWalk(ent.name, b, fn, (depth || 0) + 1);
+    }
+    return;
+  }
+  if (/\.gz$/.test(n)) {
+    if (typeof DecompressionStream !== 'function') return;
+    let b; try { b = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob(); } catch (e) { return; }
+    return histWalk(name.replace(/\.gz$/i, ''), b, fn, depth);
+  }
+  if (/\.(fit|gpx|tcx)$/.test(n)) await fn(name, blob);
+}
+function histFitVal(dv, p, fs, bt, le) {
+  const b = bt & 0x1F;
+  switch (b) {
+    case 0: case 2: case 13: { if (fs !== 1) return null; const x = dv.getUint8(p); return x === 0xFF ? null : x; }
+    case 10: { if (fs !== 1) return null; const x = dv.getUint8(p); return x === 0 ? null : x; }
+    case 1: { if (fs !== 1) return null; const x = dv.getInt8(p); return x === 0x7F ? null : x; }
+    case 3: { if (fs !== 2) return null; const x = dv.getInt16(p, le); return x === 0x7FFF ? null : x; }
+    case 4: case 11: { if (fs !== 2) return null; const x = dv.getUint16(p, le); return (x === 0xFFFF || (b === 11 && x === 0)) ? null : x; }
+    case 5: { if (fs !== 4) return null; const x = dv.getInt32(p, le); return x === 0x7FFFFFFF ? null : x; }
+    case 6: case 12: { if (fs !== 4) return null; const x = dv.getUint32(p, le); return (x === 0xFFFFFFFF || (b === 12 && x === 0)) ? null : x; }
+    case 8: { if (fs !== 4) return null; const x = dv.getFloat32(p, le); return isFinite(x) ? x : null; }
+    default: return null;
+  }
+}
+/* FIT: records, laps, sport (15 = rowing, sub sport 14 = indoor rowing) and maker */
+function histFit(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), E = 631065600, recs = [], laps = [];
+  let sport = null, sub = null, maker = null, pos = 0;
+  const T = x => x != null ? (x + E) * 1000 : NaN;
+  while (pos + 12 <= u8.length && u8[pos + 8] === 46 && u8[pos + 9] === 70 && u8[pos + 10] === 73 && u8[pos + 11] === 84) {
+    const hs = u8[pos], size = dv.getUint32(pos + 4, true); let p = pos + hs; const end = Math.min(u8.length, p + size), defs = {}; let lastTs = 0;
+    while (p < end) {
+      const h = u8[p++]; let ln, off = null;
+      if (h & 0x80) { ln = (h >> 5) & 3; off = h & 0x1F; }
+      else if (h & 0x40) {
+        ln = h & 0x0F; const dev = h & 0x20; p++; const le = u8[p++] === 0, gn = dv.getUint16(p, le); p += 2; const nf = u8[p++], fl = []; let sz = 0;
+        for (let i = 0; i < nf; i++) { fl.push([u8[p], u8[p + 1], u8[p + 2]]); sz += u8[p + 1]; p += 3; }
+        if (dev) { const nd = u8[p++]; for (let i = 0; i < nd; i++) { sz += u8[p + 1]; p += 3; } }
+        defs[ln] = { gn, le, fl, sz }; continue;
+      } else ln = h & 0x0F;
+      const d = defs[ln]; if (!d || p + d.sz > end) break;
+      const v = {}; let q = p; for (const f of d.fl) { v[f[0]] = histFitVal(dv, q, f[1], f[2], d.le); q += f[1]; } p += d.sz;
+      if (v[253] != null) lastTs = v[253];
+      else if (off != null && lastTs) { let ts = lastTs - (lastTs % 32) + off; if (off < lastTs % 32) ts += 32; v[253] = ts; lastTs = ts; }
+      if (d.gn === 20) recs.push({ t: T(v[253]), lat: v[0] != null ? v[0] * 180 / 2147483648 : NaN, lon: v[1] != null ? v[1] * 180 / 2147483648 : NaN, hr: v[3], rate: v[4] != null ? v[4] : NaN, dist: v[5] != null ? v[5] / 100 : NaN, spd: v[73] != null ? v[73] / 1000 : (v[6] != null ? v[6] / 1000 : NaN) });
+      else if (d.gn === 19) { if (v[2] != null && v[7] != null) laps.push({ start: T(v[2]), time: v[7] / 1000, dist: v[9] != null ? v[9] / 100 : NaN, rest: v[23] === 1 }); }
+      else if (d.gn === 18 || d.gn === 12) { if (v[5] != null && d.gn === 18) { sport = v[5]; sub = v[6]; } else if (d.gn === 12 && v[0] != null && sport == null) { sport = v[0]; sub = v[1]; } }
+      else if (d.gn === 0) { if (v[1] != null && maker == null) maker = v[1]; }
+    }
+    pos = end + 2;
+  }
+  return { recs, laps, sport, sub, maker };
+}
+function histXml(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return null;
+  const all = (el, n) => el.getElementsByTagNameNS('*', n), one = (el, n) => all(el, n)[0];
+  const num = (el, n) => { const e = el && one(el, n); return e ? parseFloat(e.textContent) : NaN; }, txt = (el, n) => { const e = el && one(el, n); return e ? e.textContent.trim() : ''; };
+  if (one(doc, 'gpx')) {
+    const ty = txt(doc, 'type').toLowerCase();
+    return { row: /row/.test(ty) ? (/indoor|virtual/.test(ty) ? 'indoor' : 'water') : null,
+      recs: [...all(doc, 'trkpt')].map(p => ({ t: Date.parse(txt(p, 'time')), lat: parseFloat(p.getAttribute('lat')), lon: parseFloat(p.getAttribute('lon')), hr: num(p, 'hr'), rate: num(p, 'cad'), dist: NaN, spd: NaN })), laps: [] };
+  }
+  const act = one(doc, 'Activity'), sp = String(act && act.getAttribute('Sport') || '').toLowerCase();
+  return { row: /row/.test(sp) ? 'water' : null,
+    recs: [...all(doc, 'Trackpoint')].map(tp => ({ t: Date.parse(txt(tp, 'Time')), lat: num(tp, 'LatitudeDegrees'), lon: num(tp, 'LongitudeDegrees'), hr: num(one(tp, 'HeartRateBpm'), 'Value'), rate: num(tp, 'Cadence'), dist: num(tp, 'DistanceMeters'), spd: num(tp, 'Speed') })),
+    laps: [...all(doc, 'Lap')].map(l => ({ start: Date.parse(l.getAttribute('StartTime') || ''), time: num(l, 'TotalTimeSeconds'), dist: num(l, 'DistanceMeters'), rest: txt(l, 'Intensity') === 'Resting' })) };
+}
+function histHav(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+/* records -> a BoatRun session (the same shape the app saves) */
+function histToSession(recs, laps0, src) {
+  recs = recs.filter(r => r && isFinite(r.t) && r.t > 9e11).sort((a, b) => a.t - b.t);
+  const g = recs.filter(r => isFinite(r.lat) && isFinite(r.lon) && Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180 && (r.lat || r.lon));
+  if (g.length < 30) return null;
+  let cum = 0; g.forEach((r, i) => { if (i) { const d = histHav(g[i - 1], r); if (d < 80) cum += d; } r._d = cum; });
+  if (cum < 300) return null;
+  let a = 0, b = 0; g.forEach(r => { while (g[a].t < r.t - 2500) a++; while (b < g.length - 1 && g[b + 1].t <= r.t + 2500) b++; const dt = (g[b].t - g[a].t) / 1000; r._v = dt > 0 ? Math.min(8, (g[b]._d - g[a]._d) / dt) : NaN; });
+  const gi = t => { let lo = 0, hi = g.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (g[m].t <= t) lo = m; else hi = m - 1; } return g[lo]; };
+  const start = recs[0].t, end = recs[recs.length - 1].t;
+  const strokes = []; let ph = 0;
+  for (let i = 0; i < recs.length - 1; i++) {
+    const rt = recs[i].rate, dt = (recs[i + 1].t - recs[i].t) / 1000;
+    if (!(rt >= 8 && rt <= 70) || !(dt > 0) || dt > 15) { ph = 0; continue; }
+    ph += rt / 60 * dt;
+    while (ph >= 1) { ph -= 1; const t = Math.round(recs[i + 1].t - ph * 60 / rt * 1000), q = gi(t), v = q._v;
+      strokes.push({ t, rate: Math.round(rt * 10) / 10, pace: v > 0.5 ? Math.round(5000 / v) / 10 : 0, dps: v > 0.5 ? Math.round(v * 60 / rt * 100) / 100 : 0, dist: Math.round(q._d) }); }
+  }
+  const paceTrace = [], paceTimes = [];
+  g.forEach(r => { if (r._v > 0.5) { paceTrace.push(Math.round(5000 / r._v) / 10); paceTimes.push(r.t); } });
+  let own = NaN; for (let i = recs.length - 1; i >= 0; i--) if (recs[i].dist > 0) { own = recs[i].dist; break; }
+  const dist = own > cum * 0.8 && own < cum * 1.2 ? own : cum, dur = Math.round((end - start) / 1000);
+  const rates = strokes.map(s => s.rate), dpss = strokes.map(s => s.dps).filter(x => x > 0);
+  const lp = (laps0 || []).filter(l => isFinite(l.start) && l.time > 0);
+  let w = 0; const laps = lp.length > 1 ? lp.map(l => {
+    const d = l.dist > 0 ? l.dist : gi(l.start + l.time * 1000)._d - gi(l.start)._d; if (!l.rest) w++;
+    const lr = strokes.filter(s => s.t >= l.start && s.t < l.start + l.time * 1000).map(s => s.rate);
+    return { n: w || 1, type: l.rest ? 'rest' : 'work', startT: Math.round((l.start - start) / 100) / 10, startD: Math.round(gi(l.start)._d), time: Math.round(l.time * 10) / 10, dist: Math.round(d), pace: d > 0 ? Math.round(l.time / d * 5000) / 10 : 0, rate: lr.length ? Math.round(lr.reduce((x, y) => x + y, 0) / lr.length * 10) / 10 : 0 };
+  }) : [];
+  const s = { id: String(start), startTime: start, endTime: end, duration: dur, distance: Math.round(dist), strokeCount: strokes.length,
+    avgPace: dist > 0 ? Math.round(dur / dist * 5000) / 10 : 0, avgRate: rates.length ? Math.round(rates.reduce((x, y) => x + y, 0) / rates.length * 10) / 10 : 0, maxRate: rates.length ? Math.max(...rates) : 0,
+    avgDPS: dpss.length ? Math.round(dpss.reduce((x, y) => x + y, 0) / dpss.length * 100) / 100 : 0,
+    sessionMode: 'water', name: src + ' row', strokes, laps, workoutLapMetrics: null,
+    hrTrace: recs.filter(r => r.hr > 30 && r.hr < 230).map(r => ({ t: r.t, hr: Math.round(r.hr) })),
+    gpsTrace: g.map(r => ({ t: r.t, lat: +r.lat.toFixed(6), lon: +r.lon.toFixed(6), dist: Math.round(r._d * 10) / 10 })), paceTrace, paceTimes,
+    coachSeen: false, noStrava: true, noC2: true, imported: { at: Date.now(), from: src }, appBuild: 'Import ' + ((document.querySelector('meta[name="br-build"]') || {}).content || '') };
+  try { const mp = movingPaceOf(paceTrace, paceTimes); if (mp > 0) s.avgMovingPace = mp; } catch (e) {}
+  return s;
+}
+function importHistoryPick() {
+  if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.zip,.fit,.gpx,.tcx,.gz'; inp.multiple = true; inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.onchange = async () => {
+    const files = [...(inp.files || [])]; inp.remove();
+    if (!files.length) return;
+    let have = [];
+    try { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); }
+    catch (e) { if (!driveAuthExpired(e)) toast('Could not read Drive: ' + e.message); return; }
+    /* what you already have: start and length of every session, from its file name */
+    const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
+    const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
+    const found = []; let seen = 0, notRow = 0, indoor = 0, dup = 0, bad = 0;
+    toast('Reading files…', 60000);
+    for (const f of files) {
+      try {
+        await histWalk(f.name, f, async (name, blob) => {
+          seen++; if (seen % 25 === 0) toast('Reading files… ' + seen + ' checked, ' + found.length + ' rows found', 60000);
+          let r = null, src = 'Imported';
+          try {
+            if (/\.fit$/i.test(name)) { const x = histFit(await blob.arrayBuffer()); if (x.sport !== 15) { notRow++; return; } if (x.sub === 14) { indoor++; return; } r = { recs: x.recs, laps: x.laps }; src = ({ 1: 'Garmin', 23: 'Suunto', 32: 'Wahoo', 123: 'Polar', 294: 'COROS' })[x.maker] || 'Imported'; }
+            else { const x = histXml(await blob.text()); if (!x) { bad++; return; } if (x.row !== 'water') { if (x.row === 'indoor') indoor++; else notRow++; return; } r = x; src = /strava/i.test(name) ? 'Strava' : 'Imported'; }
+          } catch (e) { bad++; return; }
+          const s = histToSession(r.recs, r.laps, src);
+          if (!s) { indoor++; return; }
+          if (overlaps(s.startTime, s.endTime)) { dup++; return; }
+          spans.push([s.startTime, s.endTime]); found.push(s);
+        });
+      } catch (e) { toast(f.name + ': ' + e.message, 6000); }
+    }
+    if (!found.length) { toast('No new on-water rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
+    found.sort((a, b) => a.startTime - b.startTime);
+    const d0 = new Date(found[0].startTime).toLocaleDateString(), d1 = new Date(found[found.length - 1].startTime).toLocaleDateString();
+    if (!confirm('Found ' + found.length + ' on-water row' + (found.length === 1 ? '' : 's') + ' (' + d0 + ' to ' + d1 + ').'
+      + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + (indoor ? '\n' + indoor + ' indoor or without GPS - skipped.' : '') + (notRow ? '\n' + notRow + ' other sports - skipped.' : '')
+      + '\n\nAdd them to your sessions? They show in the app, count for sector PBs and Head to Head, and in your training load.')) return;
+    let ok = 0, fail = 0, lastErr = '';
+    for (const s of found) {
+      toast('Importing ' + (ok + fail + 1) + '/' + found.length + '…', 60000);
+      try {
+        const meta = { name: impSessionFilename(s), description: ' ', appProperties: { sid: s.id }, mimeType: 'application/json', parents: ['appDataFolder'] };
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+        form.append('file', new Blob([JSON.stringify(s)], { type: 'application/json' }));
+        const r = await AnalyserDrive._api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, 'Import', 60000);
+        AnalyserDrive._ok(r, 'Import');
+        const { id } = await r.json(); ok++;
+        try {
+          const d = sessionToAnalyserFmt(JSON.parse(JSON.stringify(s)));
+          updateRecords(recordsTrace(d), s.name, d.sum && d.sum.start_time, id, 'water', recBoatLbl(d.sum));
+          updateSectorsFromData(d, s.name, id);
+        } catch (e) {}
+      } catch (e) { if (driveAuthExpired(e)) return; fail++; lastErr = e.message; }
+    }
+    AnalyserDrive._invalidateFolder();
+    toast('Imported ' + ok + ' row' + (ok === 1 ? '' : 's') + (fail ? ' · ' + fail + ' failed (' + lastErr + ')' : ''), 8000);
+    if (ok) showStartup();
+  };
+  inp.click();
+}
 async function loadCoachSessions(){
   if(!AnalyserDrive.isSignedIn()){ toast('Connect Google Drive first'); return; }
   toast('Fetching coach sessions\u2026');
@@ -13673,6 +13893,7 @@ async function showStartup(){
       </div></div>
       <div class="sz-actgrp"><div class="sz-actlbl">More</div><div class="sz-actbtns brpill-row">
         <button class="dzbtn dzbtn-sec" id="sz-import" title="Add a session JSON someone else recorded for you to your own sessions"><img src="icons/Import.svg"><span>Import to my sessions</span></button>
+        <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows from a Garmin Connect or Strava data export (zip), or FIT, GPX and TCX files"><img src="icons/Import.svg"><span>Import history</span></button>
         <button class="dzbtn dzbtn-sec" id="sz-demo"><span>Demo session</span></button>
       </div></div>
     </div>
@@ -13762,6 +13983,7 @@ async function showStartup(){
   document.getElementById('sz-squad').onclick=loadFromSquad;
   document.getElementById('sz-openfile').onclick=()=>document.getElementById('fin').click();
   document.getElementById('sz-import').onclick=importOwnSessionsPick;
+  document.getElementById('sz-history').onclick=importHistoryPick;
   /* 14 Nov: Refresh list - ask Drive again (skips the cached list), then redraw. */
   {const rb=document.getElementById('sz-refresh');if(rb)rb.onclick=async()=>{
     if(rb.disabled)return;rb.disabled=true;rb.style.opacity='.6';rb.innerHTML='&#8635; Refreshing\u2026';
@@ -24965,7 +25187,7 @@ body{font-size:14px;}
 .src-btn.src-drive{background:var(--src-drive)!important;border:2px solid var(--src-drive)!important;color:#fff!important;}
 .src-btn.src-squad{background:transparent!important;border:2px solid var(--src-squad)!important;color:var(--src-squad)!important;}
 .src-btn.src-file{background:transparent!important;border:2px solid var(--src-file)!important;color:var(--src-file)!important;}
-#sz-coach{--bc:#fc4c02;} #sz-squad{--bc:var(--src-squad);} #sz-import{--bc:var(--src-drive);} #sz-openfile{--bc:var(--src-file);} #sz-demo{--bc:#8e44ad;} #sz-oldacct{--bc:#636366;}
+#sz-coach{--bc:#fc4c02;} #sz-squad{--bc:var(--src-squad);} #sz-import{--bc:var(--src-drive);} #sz-history{--bc:var(--src-drive);} #sz-openfile{--bc:var(--src-file);} #sz-demo{--bc:#8e44ad;} #sz-oldacct{--bc:#636366;}
 #sz-sectors .hbtn{--bc:#c0392b;}
 #sz-nav .hbtn{--bc:#fc4c02;}
 #sz-cal .filt-chip{--bc:#007aff;}
