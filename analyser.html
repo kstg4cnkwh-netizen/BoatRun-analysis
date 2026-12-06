@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261206_61">
+<meta name="br-build" content="Analyser_261206_62">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2415,9 +2415,9 @@ function clamp(v,a,b){return v<a?a:v>b?b:v;}
 const EM='—';
 function fmtPace(s){if(!s||isNaN(s)||s<50||s>600)return EM;const r=Math.round(s);const m=Math.floor(r/60),sec=r%60;return m+':'+(sec<10?'0':'')+sec;}
 function fmtTime(s){if(!s||isNaN(s))return'0:00';const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=Math.round(s%60);if(h>0)return h+':'+(m<10?'0':'')+m+':'+(sec<10?'0':'')+sec;return m+':'+(sec<10?'0':'')+sec;}
-function f1(v){return isNaN(v)?EM:v.toFixed(1);}
-function f2(v){return isNaN(v)?EM:v.toFixed(2);}
-function f0(v){return isNaN(v)?EM:String(Math.round(v));}
+function f1(v){return (v==null||isNaN(v))?EM:(+v).toFixed(1);}   /* 6 Dec: null (demo and imported files) crashed the video overlay */
+function f2(v){return (v==null||isNaN(v))?EM:(+v).toFixed(2);}
+function f0(v){return (v==null||isNaN(v))?EM:String(Math.round(v));}
 function niceSteps(min,max,n){const r=max-min||1,raw=r/n,mag=Math.pow(10,Math.floor(Math.log10(raw)));let step=mag;for(const f of[1,2,2.5,5,10]){if(mag*f>=raw){step=mag*f;break;}}const out=[],start=Math.ceil(min/step)*step;for(let v=start;v<=max+step*.001;v+=step)out.push(parseFloat(v.toPrecision(8)));return out;}
 
 // ── Unit settings — loaded from session JSON, overridable by user ─────────────
