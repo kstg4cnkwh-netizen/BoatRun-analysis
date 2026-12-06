@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261206_59">
+<meta name="br-build" content="Analyser_261206_60">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16931,6 +16931,7 @@ function wktFromShared(p,secs,same){
   return {w,lost};
 }
 function shareWorkoutA(w){
+  if (!isPro()) { showPlanModal('Sharing a workout link is a Pro feature.'); return; }   /* 6 Dec: workout share links need Pro */
   shareModal({key:'wkt_'+w.id,name:w.name||'Workout',title:'Share workout',url:sid=>WKT_SHARE_PAGE+sid,
     blurb:'Anyone with this link can add <b>'+_secEsc(w.name||'this workout')+'</b> to their workouts in BoatRun Metrics or the Analyser. Changes you make later are not sent - share again to update the link.',
     signIn:()=>{try{handleDriveBtnTap();}catch(e){}},
