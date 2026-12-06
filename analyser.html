@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_58">
+<meta name="br-build" content="Analyser_261206_59">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14392,6 +14392,7 @@ function shareModal(opts) {
    traces); anything else (opened file, squad session) shares what is loaded. */
 function shareCurrentSessionLink() {
   if (!ST.length) { toast('No session loaded'); return; }
+  if (!isPro()) { showPlanModal('Sharing a link to a session is a Pro feature.'); return; }   /* 6 Dec: session share links need Pro */
   const sess = SESSIONS[activeSessionIdx] || {};
   const startMs = Date.parse((_lastSum && _lastSum.start_time) || '');
   const key = isFinite(startMs) && startMs > 0 ? String(startMs) : ('a' + Date.now());
