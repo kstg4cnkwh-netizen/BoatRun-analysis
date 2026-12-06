@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261206_60">
+<meta name="br-build" content="Analyser_261206_61">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -975,7 +975,7 @@ body.light .hdrname{color:#fff;}
 // ── TIER / MONETIZATION ─────────────────────────────────────────────
 const TIER_SETTINGS_KEY = 'scull_settings_v1';
 function getTier() {
-    try { const v = JSON.parse(localStorage.getItem(TIER_SETTINGS_KEY)); if (v && v.tier) return v.tier; } catch {}
+    try { const v = JSON.parse(localStorage.getItem(TIER_SETTINGS_KEY)); if (v && v.tier) return v.tier === 'coach' ? 'pro' : v.tier; } catch {}   /* 6 Dec: Coach subscription gone, an old saved 'coach' reads as Pro */
     return 'basic';
 }
 function setTier(t) {
@@ -984,7 +984,7 @@ function setTier(t) {
     v.tier = t;
     try { localStorage.setItem(TIER_SETTINGS_KEY, JSON.stringify(v)); } catch {}
 }
-function isPro() { const t = getTier(); return t === 'pro' || t === 'coach'; }
+function isPro() { return getTier() === 'pro'; }
 function isCoach() { return true; }   // 19 Nov: coach is free; squad rights come from owner / approved coach access (sqIsCoach)
 const ANALYSER_TRIAL_DAYS = 30;
 let _trialUntil = 0;
@@ -1108,11 +1108,11 @@ const AnalyserAuth = {
       if (!data) return null;
       const now = Date.now();
       const until = Number(data.grantedUntil || data.expiresAt || 0);
-      const manual = ((data.tier === 'pro' || data.tier === 'coach') && (!until || until > now)) ? data.tier : null;
+      /* 6 Dec: there is no Coach plan any more; an old 'coach' grant counts as Pro */
+      const manual = (data.tier === 'pro' || data.tier === 'coach') && (!until || until > now);
       const su = Number(data.storeUntil || 0);
-      const store = ((data.storeTier === 'pro' || data.storeTier === 'coach') && su + 3 * 86400000 > now) ? data.storeTier : null;
-      if (manual === 'coach' || store === 'coach') return 'coach';
-      return manual || store;
+      const store = (data.storeTier === 'pro' || data.storeTier === 'coach') && su + 3 * 86400000 > now;
+      return (manual || store) ? 'pro' : null;
     };
     try {
       let data = await load();
@@ -1137,11 +1137,11 @@ const AnalyserAuth = {
       }
       /* App-granted trial: Metrics stores the trial start on the account but
          never writes a tier for it, so a trial user read as Basic here. Treat
-         the trial as Coach, same as Metrics does, unless a paid tier exists. */
+         the trial as Pro, same as Metrics does, unless a paid tier exists. */
       const ts = Number(data && data.trialStart) || 0;
       const trialEnd = ts > 0 ? ts + ANALYSER_TRIAL_DAYS * 86400000 : 0;
       _trialUntil = (!paid && trialEnd > Date.now()) ? trialEnd : 0;
-      setTier(paid || (_trialUntil ? 'coach' : 'basic'));
+      setTier(paid || (_trialUntil ? 'pro' : 'basic'));
     } catch (e) { console.error('entitlement sync failed', e); }
   }
 };
