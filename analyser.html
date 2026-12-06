@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261204_46">
+<meta name="br-build" content="Analyser_261204_57">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -443,6 +443,9 @@ body.light .hdrname{color:#fff;}
   /* ── Video overlay ── */
   #videosec{display:none;}
   #vidStageWrap{display:flex;flex-direction:column;}
+  /* 5 Dec: the video stays at the top while you scroll through Sync, Numbers and the stretch (and in Create video while you trim and adjust) */
+  #vidStageSlot{position:sticky;top:0;z-index:150;background:var(--sp-video,var(--secpill));padding-top:4px;}
+  #_vpv #vidStageWrap{position:sticky;top:-12px;z-index:5;background:var(--s1);padding:8px 0 6px;}
   #vidStageWrap #vidstage{margin:0 auto;}
   #vidShapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;line-height:normal;}#vidShapeBar .vid-clip-tab{min-height:30px;padding:0 12px;font-size:12px;}
   #vidFSX{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);z-index:20;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid #fff;background:rgba(0,0,0,.72);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45);line-height:normal;}
@@ -827,14 +830,7 @@ body.light .hdrname{color:#fff;}
   <div id="unitsbar" class="brsettings"></div>
   <!-- 13 Nov: Coach tools for the open session -->
   <div id="coachbar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:9px 12px;border:2px solid #6a3fb0;border-radius:12px;"><span style="font:800 12px Inter,-apple-system,sans-serif;letter-spacing:.05em;">COACH TOOLS</span><button class="coachtool" onclick="coachTool('pace')">What drives pace</button><button class="coachtool" onclick="coachTool('video')">Video overlay</button><button class="coachtool" onclick="coachTool('tpl')">Stroke template</button><button class="coachtool" onclick="coachTool('curves')">Curve comparison</button><span style="font-size:11px;">Select strokes on the chart first</span></div>
-  <!-- 20 Nov: replay video export, on its own and styled like Head to Head -->
-  <div id="rvbar" style="display:flex;flex-wrap:wrap;gap:10px 0;margin:0 0 10px;"><button type="button" class="sz-h2h" id="rvbigbtn" onclick="coachTool('replay')" title="Select a section on the stroke chart, then make a shareable video of it">
-    <span class="t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 10l4-2.5v9L17 14"/></svg>Export replay video</span>
-    <span class="s">Drag across the stroke chart to pick the section, then make a video to share</span>
-  </button><button type="button" class="sz-h2h" id="svbigbtn" onclick="coachTool('strokevid')" title="Select a section on the stroke chart, then make a video of its stroke curves" style="margin-left:10px;">
-    <span class="t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14c2 0 3-8 6-8s3 12 6 12 3-6 4-6 2 2 4 2"/></svg>Export stroke video</span>
-    <span class="s">View replay of stroke curves. Select single section of stroke chart or multiple sections added to curve comparison</span>
-  </button></div>
+  <!-- 6 Dec: Replay video and Stroke video removed - made in the BoatRun app. The video overlay stays, for watching on a big screen. -->
   <!-- Summary cards -->
   <div id="cards-fixed"></div>
   <div id="cards"></div>
@@ -7248,7 +7244,6 @@ function _secCmpBuildView(){
     +'<button class="hbtn" id="_seccmp_follow" style="font-size:11px;">\u25CE Centre</button>'
     +'<span style="position:relative;display:inline-block;"><button class="hbtn" id="_seccmp_mets" style="font-size:11px;">\u2630 Metrics</button><div id="_seccmp_metpop" style="display:none;position:absolute;left:0;bottom:calc(100% + 6px);z-index:1200;background:var(--s1);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);padding:8px 10px;max-height:60vh;overflow-y:auto;min-width:210px;"></div></span>'
     +'<button class="hbtn" id="_seccmp_play" style="font-size:11px;min-width:60px;">▶ Play</button>'
-    +'<button class="hbtn" id="_seccmp_vid" style="font-size:11px;" title="Save this play-through as a video">\u23FA Save video</button>'
     +'<button class="hbtn" id="_seccmp_reset" style="font-size:11px;">⟲</button>'
     +'<span style="display:flex;gap:4px;"><button class="hbtn" id="_seccmp_txtm" style="font-size:11px;" title="Smaller text in the data boxes" aria-label="Smaller text">A\u2212</button><button class="hbtn" id="_seccmp_txtp" style="font-size:13px;font-weight:800;" title="Bigger text in the data boxes" aria-label="Bigger text">A+</button></span>'
     +'<span style="display:flex;gap:4px;">'+sp+'</span>'
@@ -7275,7 +7270,7 @@ function _secCmpBuildView(){
   document.getElementById('_seccmp_back').onclick=()=>{if(c.adhoc){closeSectorCompare();return;}_secCmpPause();_secCmpExitFull();if(c.map){c.map.remove();c.map=null;}_secCmpRenderPicker();};
   document.getElementById('_seccmp_full').onclick=_secCmpToggleFull;
   /* 4 Dec: leave full screen first so the video window can be seen */
-  document.getElementById('_seccmp_vid').onclick=()=>{if(_secCmp&&_secCmp.full){_secCmpExitFull();setTimeout(()=>window._secCmpVideo(),350);}else window._secCmpVideo();};
+  if(document.getElementById('_seccmp_vid'))document.getElementById('_seccmp_vid').onclick=()=>{if(_secCmp&&_secCmp.full){_secCmpExitFull();setTimeout(()=>window._secCmpVideo(),350);}else window._secCmpVideo();};
   /* 4 Dec: bigger / smaller text in the data boxes, kept on this device */
   const txt=d=>{let z=+(localStorage.getItem('br_seccmp_txt')||1)||1;z=Math.max(0.8,Math.min(2.2,Math.round((z+d)*10)/10));try{localStorage.setItem('br_seccmp_txt',String(z));}catch(e){}_secCmpTxtZoom();};
   document.getElementById('_seccmp_txtm').onclick=()=>txt(-0.15);document.getElementById('_seccmp_txtp').onclick=()=>txt(0.15);
@@ -8064,7 +8059,7 @@ async function fetchSquadMetas(code) {
         const ri = await fetch(sqProxy(code, 'idx'));
         if (ri.ok) {
             const idx = await ri.json();
-            if (idx) metas = Object.keys(idx).map(id => ({ id, ...(idx[id] || {}) }));
+            if (idx) metas = Object.keys(idx).map(id => ({ id, ...(idx[id] || {}) })).filter(m => !m.x);   // 4 Dec: x = a squad-list summary (another member's session) - cannot be opened
         }
     } catch {}
     if (metas.length) return metas;
@@ -16689,6 +16684,7 @@ function showPlanModal(msg){
       <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Squad erg race &mdash; take part</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&ndash;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
       <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Squad erg race &mdash; set one up</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
       <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Strava auto-sync</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&ndash;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
+      <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Videos &mdash; Head to Head, stroke curve, replay, video overlay</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&ndash;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
       <tr><td colspan="3" style="padding:9px 0 3px;text-align:left;font-weight:700;color:var(--text);font-size:10px;letter-spacing:.04em;text-transform:uppercase;">In the Analyser</td></tr>
       <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Single-session analysis, all charts</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
       <tr><td style="padding:4px 6px 4px 0;text-align:left;color:var(--muted);border-bottom:1px solid var(--border);">Multi-session comparison</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&ndash;</td><td style="padding:4px;text-align:center;color:var(--muted);border-bottom:1px solid var(--border);">&#10003;</td></tr>
@@ -17019,7 +17015,9 @@ function wktDupSteps(arr,idxs){
   const cp=s=>{const c=JSON.parse(JSON.stringify(s));if(c.type==='repeat')c.id='rg'+Date.now()+Math.random().toString(36).slice(2,6);return c;};
   arr.splice(idx[idx.length-1]+1,0,...idx.map(i=>cp(arr[i])));return true;
 }
-function openStepTxt(s,arr){if(s&&s.type==='cooldown')return 'Press STOP to finish';if(arr){const i=arr.indexOf(s),n=i>=0?arr[i+1]:null;if(n&&n.mode==='sector')return 'Ends at the sector start';}return 'Press LAP when ready';}
+/* 5 Dec: a repeat's first step is what comes next; the last step in a repeat is followed by the first one on the next round */
+function wktLeaf(x){return x&&x.type==='repeat'?((x.steps||[])[0]||null):x;}
+function openStepTxt(s,arr){if(s&&s.type==='cooldown')return 'Press STOP to finish';if(arr){const i=arr.indexOf(s);if(i>=0){const n=wktLeaf(arr[i+1]||arr[0]);if(n&&n!==s&&n.mode==='sector')return 'Ends at the sector start';}}return 'Press LAP when ready';}
 const WKT_SECTOR_ON=true;
 function _aSecList(){try{return SECTORS_DB.filter(x=>x&&x.id&&!x.deleted&&!x.sq);}catch(e){return [];}}
 function _aSecName(s){let n='Sector';try{const x=SECTORS_DB.find(z=>z&&z.id===s.sectorId);if(x)n=x.name;}catch(e){}return n+(s&&s.standing?' (standing)':'');}
@@ -17163,7 +17161,7 @@ window.showWorkoutsModal=function(opts){
         +'<div class="repeat-inner-band">'+(s.steps||[]).map(x=>viewRow(x,true,s.steps)).join('')+'</div>'
         +(!isErgW(w)&&s.skipLastRest?'<div class="skip-rest-row"><span>Skip last rest</span></div>':'')+'</div>';
     });
-    if(!isErgW(w)&&st[0]&&st[0].type==='warmup')rows.splice(1,0,startRowView(w));
+    if(!isErgW(w)&&st[0]&&st[0].type==='warmup'&&!((wktLeaf(st[1])||{}).mode==='sector'))rows.splice(1,0,startRowView(w));   // 5 Dec: a sector starts at its own start line
     return rows.join('')+(isErgW(w)?splitRow(w):'');
   };
 
@@ -17308,7 +17306,7 @@ window.showWorkoutsModal=function(opts){
     const hasCool=!erg&&st[st.length-1]&&st[st.length-1].type==='cooldown';
     const rows=st.map((s,i)=>'<div data-top="'+i+'">'+(s.type==='repeat'?editRepeat(s,i)
       :editRow(s,String(i),false,i===0||(hasWarm&&i<=1),i===st.length-1||(hasCool&&i>=st.length-2)))+'</div>');
-    if(hasWarm)rows.splice(1,0,startRowEdit());
+    if(hasWarm&&!((wktLeaf(st[1])||{}).mode==='sector'))rows.splice(1,0,startRowEdit());
     if(erg)rows.push(eSplitRow());
     h+=rows.join('')
       +'<div class="add-step-row">'
@@ -22314,14 +22312,17 @@ function vidOutInfo(){const a=VID.clips[VID.active],e=document.getElementById('v
 function vidTrimRender(){
   const a=VID.clips[VID.active],el=document.getElementById('vidTrim');if(!a||!el)return;
   const B=vidSecRangeBase(a),F=vidSecRange(a),L=Math.max(0.1,B.t1-B.t0),pc=t=>((t-B.t0)/L*100).toFixed(2)+'%',fine=a.trA!=null||a.trB!=null;
+  const cur=()=>Math.max(B.t0,Math.min(B.t1,a.el?a.el.currentTime:0));
   const hd=(id,t,lab)=>'<div data-trh="'+id+'" style="position:absolute;top:-6px;bottom:-6px;left:'+pc(t)+';width:22px;margin-left:-11px;cursor:ew-resize;touch-action:none;display:flex;justify-content:center;"><div style="width:8px;height:100%;border-radius:4px;background:#2ee06a;box-shadow:0 0 0 2px #000;"></div><div style="position:absolute;top:100%;margin-top:4px;font-size:10px;font-weight:800;white-space:nowrap;color:var(--text);'+(id==='a'?'left:0;':'right:0;')+'">'+lab+'</div></div>';
   el.innerHTML='<div id="vidTrimBar" style="position:relative;height:26px;border-radius:6px;background:var(--s3,#2B3555);margin:10px 11px 22px;touch-action:none;cursor:pointer;">'
     +'<div style="position:absolute;top:0;bottom:0;left:'+pc(F.t0)+';width:'+((F.t1-F.t0)/L*100).toFixed(2)+'%;background:rgba(46,224,106,.35);"></div>'
     +'<div id="vidTrimPh" style="position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);left:0;pointer-events:none;"></div>'
     +hd('a',F.t0,'IN '+vidSecFmt(F.t0-B.t0))+hd('b',F.t1,'OUT '+vidSecFmt(F.t1-B.t0))+'</div>'
+    +'<div class="vid-row" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;align-items:center;">'+[-1,-0.1].map(v=>'<button class="vid-clip-tab" data-trn="'+v+'" style="min-width:56px;">\u2212'+Math.abs(v)+' s</button>').join('')+'<span class="vid-mini" id="vidTrT" style="min-width:56px;text-align:center;font-weight:800;">'+vidSecFmt(Math.max(0,cur()-B.t0))+'</span>'+[0.1,1].map(v=>'<button class="vid-clip-tab" data-trn="'+v+'" style="min-width:56px;">+'+v+' s</button>').join('')+'</div>'
     +'<div class="vid-row" style="flex-wrap:wrap;gap:6px;"><button class="vid-clip-tab" id="vidTrA">⟦ IN here</button><button class="vid-clip-tab" id="vidTrB">OUT here ⟧</button>'+(fine?'<button class="vid-clip-tab" id="vidTrX">Clear</button>':'')+'<span class="vid-mini">'+(fine?'Final video '+vidSecFmt(F.t1-F.t0):'Drag the green ends, or tap the bar to look, then IN or OUT')+'</span></div>';
-  const cur=()=>Math.max(B.t0,Math.min(B.t1,a.el?a.el.currentTime:0));
   const done=()=>{vidTrimRender();vidOutInfo();};
+  /* 4 Dec: nudge the playhead to the exact spot before IN / OUT */
+  el.querySelectorAll('[data-trn]').forEach(b=>b.onclick=()=>{if(!a.el)return;try{a.el.pause();a.el.currentTime=Math.max(B.t0,Math.min(B.t1,a.el.currentTime+(+b.dataset.trn)));}catch(_){}setTimeout(()=>{vidTrimPh();vidDraw();},60);});
   document.getElementById('vidTrA').onclick=()=>{const t=cur();if((a.trB!=null?a.trB:B.t1)<t+0.5)a.trB=null;a.trA=Math.round(t*10)/10;done();};
   document.getElementById('vidTrB').onclick=()=>{const t=cur();if((a.trA!=null?a.trA:B.t0)>t-0.5){toast('OUT must be after IN');return;}a.trB=Math.round(t*10)/10;done();};
   const x=document.getElementById('vidTrX');if(x)x.onclick=()=>{a.trA=a.trB=null;done();};
@@ -22343,7 +22344,7 @@ function vidTrimRender(){
   };
   vidTrimPh();
 }
-function vidTrimPh(){const a=VID.clips[VID.active],p=document.getElementById('vidTrimPh');if(!a||!a.el||!p)return;const B=vidSecRangeBase(a),L=Math.max(0.1,B.t1-B.t0);p.style.left=(Math.max(0,Math.min(1,(a.el.currentTime-B.t0)/L))*100).toFixed(2)+'%';}
+function vidTrimPh(){const a=VID.clips[VID.active],p=document.getElementById('vidTrimPh');if(!a||!a.el||!p)return;const B=vidSecRangeBase(a),L=Math.max(0.1,B.t1-B.t0);{const tt=document.getElementById('vidTrT');if(tt)tt.textContent=vidSecFmt(Math.max(0,Math.min(B.t1,a.el.currentTime)-B.t0));}p.style.left=(Math.max(0,Math.min(1,(a.el.currentTime-B.t0)/L))*100).toFixed(2)+'%';}
 
 function vidShort(n){ n=n.replace(/\.[^.]+$/,''); return n.length>16?n.slice(0,15)+'\u2026':n; }
 /* Coach clips are named CoachVid_<rower>_<YYYYMMDD_HHMMSS>_<epochms><ext>.
@@ -22889,7 +22890,11 @@ function vidProbeTime(file){
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
 function vidShape(){ const a=VID.cfg&&VID.cfg.expAsp; return a&&a!=='orig'?a:null; }   /* 4 Dec: the main player shows the chosen shape too; the preview opens in it */
+/* 5 Dec: kept to about half the screen so the steps under it can be seen and used while it stays in view */
+function vidCapH(){if(document.getElementById('_vpv'))return Math.max(200,window.innerHeight*0.5);const hd=document.getElementById('hdr');const hh=hd?hd.getBoundingClientRect().height:0;return Math.max(180,(window.innerHeight-hh)*0.42);}
+function vidStickTop(){const sl=document.getElementById('vidStageSlot'),hd=document.getElementById('hdr');if(sl)sl.style.top=(hd?Math.round(hd.getBoundingClientRect().height):0)+'px';}
 function vidSizeOverlay(){
+  try{vidStickTop();}catch(e){}
   const stage=document.getElementById('vidstage');
   const cv=document.getElementById('vidOverlay');
   const el=document.getElementById('vidEl');
@@ -22903,8 +22908,8 @@ function vidSizeOverlay(){
       stage.style.height='';sw=stage.clientWidth||window.innerWidth;const sh=stage.clientHeight||window.innerHeight,r=shp==='port'?9/16:shp==='sq'?1:16/9;
       if(sw/sh>r){h=sh;w=h*r;}else{w=sw;h=w/r;}top=Math.round((sh-h)/2);
     } else {
-      sw=stage.clientWidth||640;const maxH=Math.max(240,window.innerHeight*0.75);
-      w=sw;h=sw*9/16;
+      stage.style.maxWidth='';sw=stage.clientWidth||640;const maxH=vidCapH();
+      w=sw;h=sw*9/16;if(h>maxH){h=maxH;w=h*16/9;}
       if(shp==='port'){h=Math.min(sw*16/9,maxH);w=h*9/16;}else if(shp==='sq'){w=Math.min(sw,maxH);h=w;}
       stage.style.height=Math.round(h)+'px';
     }
@@ -22916,6 +22921,7 @@ function vidSizeOverlay(){
     return;
   }
   if(cv._shape){ stage.style.height='';['position','left','top','width','height','opacity'].forEach(k=>el.style[k]='');cv._shape=false; }
+  {const fs2=!!(document.fullscreenElement||document.webkitFullscreenElement);stage.style.maxWidth=(!fs2&&el.videoWidth&&el.videoHeight)?Math.round(vidCapH()*el.videoWidth/el.videoHeight)+'px':'';}
   const bw=el.clientWidth||stage.clientWidth||640;
   const bh=el.clientHeight||(bw*9/16);
   let w=bw, h=bh, ox=0, oy=0;
@@ -23684,7 +23690,7 @@ function vidPaintPic(c,Ow,Oh,el,Vw,Vh,z,panX,panY){
   const s0=Math.max(Ow/Vw,Oh/Vh),s=s0*z,dw=Vw*s,dh=Vh*s;
   const dx=(Ow-dw)/2+panX/100*dw, dy=(Oh-dh)/2+panY/100*dh;
   if(dx>0.5||dy>0.5||dx+dw<Ow-0.5||dy+dh<Oh-0.5){
-    try{ c.save(); c.filter='blur('+Math.round(Math.max(Ow,Oh)/40)+'px) brightness(0.45)'; const bw=Vw*s0*1.1,bh=Vh*s0*1.1; c.drawImage(el,(Ow-bw)/2,(Oh-bh)/2,bw,bh); c.restore(); }catch(e){ try{c.restore();}catch(er){} }
+    c.fillStyle='#000'; c.fillRect(0,0,Ow,Oh);   /* 4 Dec: plain black around a zoomed-out picture - the blurred copy behind it was distracting */
   }
   try{ c.drawImage(el,dx,dy,dw,dh); }catch(e){}
 }
@@ -24279,8 +24285,15 @@ function rvPrep(){
   const ses=SESSIONS[activeSessionIdx]||{};
   const st=_lastSum&&_lastSum.start_time?new Date(_lastSum.start_time):null;
   const date=st&&!isNaN(st)?st.toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}):'';
-  return {strokes,tA,tB,gps,gT:gps.map(p=>p.t-tA),lls:gps.map(p=>[p.lat,p.lon]),ser:rvSeries(strokes,tA),label:ses.label||'Session',date};
+  const ser=rvSeries(strokes,tA),gT=gps.map(p=>p.t-tA);
+  /* 4 Dec: HEAT MAP - each bit of the route coloured by pace, green faster to red slower (5-95% of this section) */
+  let heat=null;
+  if(ser.hasP){const v=ser.pace.filter(x=>x!=null).slice().sort((a,b)=>a-b),lo=v[Math.floor(v.length*0.05)],hi=v[Math.floor(v.length*0.95)];
+    let j=0;heat=gT.map(tt=>{while(j<ser.t.length-1&&Math.abs(ser.t[j+1]-tt)<=Math.abs(ser.t[j]-tt))j++;return rvHeatCol(ser.pace[j],[lo,hi]);});}
+  return {strokes,tA,tB,gps,gT,lls:gps.map(p=>[p.lat,p.lon]),ser,heat,label:ses.label||'Session',date};
 }
+function rvHeatCol(p,pr){const f=Math.max(0,Math.min(1,(p-pr[0])/((pr[1]-pr[0])||1))),A=[46,224,106],B=[255,210,63],C=[245,64,64],m=(u,v,k)=>Math.round(u+(v-u)*k),q=f<0.5?[A,B,f*2]:[B,C,(f-0.5)*2];return 'rgb('+m(q[0][0],q[1][0],q[2])+','+m(q[0][1],q[1][1],q[2])+','+m(q[0][2],q[1][2],q[2])+')';}
+function rvHeatKey(ctx,x,y,w,fs){const g=ctx.createLinearGradient(x,0,x+w,0);g.addColorStop(0,'rgb(46,224,106)');g.addColorStop(.5,'rgb(255,210,63)');g.addColorStop(1,'rgb(245,64,64)');ctx.fillStyle='rgba(8,18,36,.78)';rvRR(ctx,x-fs*.8,y-fs*1.4,w+fs*1.6,fs*3,fs*.7);ctx.fill();ctx.fillStyle=g;rvRR(ctx,x,y+fs*.35,w,fs*.55,fs*.27);ctx.fill();ctx.font='800 '+fs+'px '+RV_FONT;ctx.fillStyle='#fff';ctx.textBaseline='alphabetic';ctx.textAlign='left';ctx.fillText('FASTER',x,y);ctx.textAlign='right';ctx.fillText('SLOWER',x+w,y);ctx.textAlign='left';}
 function rvFrame(ctx,W,H,lay,mp,D,p,dur){
   const span=D.tB-D.tA, t=p*span, mn=lay.mn;
   ctx.drawImage(mp.bg,0,0);
@@ -24289,7 +24302,10 @@ function rvFrame(ctx,W,H,lay,mp,D,p,dur){
   const f=D.gT[gj]>D.gT[gi]?Math.max(0,Math.min(1,(t-D.gT[gi])/(D.gT[gj]-D.gT[gi]))):0;
   const bx=mp.xy[gi][0]+f*(mp.xy[gj][0]-mp.xy[gi][0]), by=mp.xy[gi][1]+f*(mp.xy[gj][1]-mp.xy[gi][1]);
   ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle=RV_ACC;ctx.lineWidth=Math.max(6,W/150);
-  ctx.beginPath();ctx.moveTo(mp.xy[0][0],mp.xy[0][1]);for(let i=1;i<=gi;i++)ctx.lineTo(mp.xy[i][0],mp.xy[i][1]);ctx.lineTo(bx,by);ctx.stroke();
+  if(D.heat){for(let i=1;i<=gi;i++){ctx.strokeStyle=D.heat[i];ctx.beginPath();ctx.moveTo(mp.xy[i-1][0],mp.xy[i-1][1]);ctx.lineTo(mp.xy[i][0],mp.xy[i][1]);ctx.stroke();}
+    ctx.strokeStyle=D.heat[gj];ctx.beginPath();ctx.moveTo(mp.xy[gi][0],mp.xy[gi][1]);ctx.lineTo(bx,by);ctx.stroke();
+    {const fs=Math.round(mn*0.022),kw=fs*9;rvHeatKey(ctx,lay.map.x+lay.map.w-kw-fs*1.2,lay.map.y+lay.map.h-fs*1.6,kw,fs);}}
+  else{ctx.beginPath();ctx.moveTo(mp.xy[0][0],mp.xy[0][1]);for(let i=1;i<=gi;i++)ctx.lineTo(mp.xy[i][0],mp.xy[i][1]);ctx.lineTo(bx,by);ctx.stroke();}
   const ka=rvBis(D.gT,t-2000), kb=Math.min(D.gT.length-1,rvBis(D.gT,t+2000)+1);
   let hd=Math.atan2(mp.xy[kb][1]-mp.xy[ka][1],mp.xy[kb][0]-mp.xy[ka][0]);
   const R=mn*0.022;
@@ -24317,7 +24333,12 @@ function rvFrame(ctx,W,H,lay,mp,D,p,dur){
   ctx.fillText(ttl,lay.m+bw,lay.m+fT);
   const cols=[['PACE '+paceULabel()+(_cwS()?' (WATER)':''),pace!=null?fmtPaceU(pace):'—',RV_PACE],['RATE',rate!=null?Math.round(rate).toString():'—',RV_RATE],['DISTANCE',(dNow!=null&&d0!=null)?Math.max(0,Math.round(dNow-d0))+' m':'—','#fff'],['TIME',fmtTime(Math.floor(t/1000)),'#fff']];
   const cw=(W-2*lay.m)/4, fL=Math.round(mn*0.021), fV=Math.round(mn*0.062), vy=lay.m+fT+fL+lay.m*0.6;
-  cols.forEach((c,i)=>{const x=lay.m+i*cw;ctx.font='700 '+fL+'px '+RV_FONT;ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(c[0],x,vy);ctx.font='700 '+fV+'px '+RV_FONT;ctx.fillStyle=c[2];ctx.fillText(c[1],x,vy+fV*1.02);});
+  /* 4 Dec: numbers fit their column (the distance ran into the time). One size for all four, from the widest text the
+     section can show, so it does not change size as the boat moves */
+  let fv=fV;{const dEnd=(D.ser&&D.ser.dist&&D.ser.dist.length)?Math.max(0,Math.round((D.ser.dist[D.ser.dist.length-1]||0)-(D.ser.dist[0]||0))):9999;
+    const samp=[fmtPaceU(299),'00',dEnd+' m',fmtTime(Math.floor((D.tB-D.tA)/1000))];ctx.font='700 '+fV+'px '+RV_FONT;
+    samp.forEach((t2,i)=>{const w=Math.max(ctx.measureText(t2).width,ctx.measureText(cols[i][1]).width),room=cw-lay.m*0.8;if(w>room)fv=Math.min(fv,Math.floor(fV*room/w));});}
+  cols.forEach((c,i)=>{const x=lay.m+i*cw;ctx.font='700 '+fL+'px '+RV_FONT;ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillText(c[0],x,vy);ctx.font='700 '+fv+'px '+RV_FONT;ctx.fillStyle=c[2];ctx.fillText(c[1],x,vy+fV*1.02);});
   /* chart panel */
   const C=lay.chart;
   ctx.fillStyle='rgba(4,10,22,.80)';rvRR(ctx,C.x,C.y,C.w,C.h,mn*0.03);ctx.fill();
