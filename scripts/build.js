@@ -3,7 +3,8 @@ const path = require('path');
 const JavaScriptObfuscator = require('javascript-obfuscator');
 
 const OUT_DIR = 'dist';
-const SKIP = new Set(['.git', '.github', 'node_modules', 'dist', 'scripts', 'package.json', 'package-lock.json']);
+/* 6 Dec: CLAUDE.md and .claude are instructions for Claude - never published on the website */
+const SKIP = new Set(['.git', '.github', 'node_modules', 'dist', 'scripts', 'package.json', 'package-lock.json', 'CLAUDE.md', 'CLAUDE.local.md', '.claude']);
 
 const OBF_OPTIONS = {
   compact: true,
@@ -25,13 +26,18 @@ function obfuscate(code) {
 
 const SCRIPT_RE = /<script((?:[^>]*))>([\s\S]*?)<\/script>/gi;
 
+function stripDebugFlag(code) {
+  return code.replace(/const DEBUG_BUILD = true;/g, 'const DEBUG_BUILD = false;');
+}
+
 function processHtml(content) {
   return content.replace(SCRIPT_RE, (full, attrs, code) => {
     if (/\bsrc\s*=/i.test(attrs)) return full;
     if (!code.trim()) return full;
-    return `<script${attrs}>${obfuscate(code)}</script>`;
+    return `<script${attrs}>${obfuscate(stripDebugFlag(code))}</script>`;
   });
 }
+
 
 function walk(srcDir, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
@@ -46,7 +52,7 @@ function walk(srcDir, outDir) {
       fs.writeFileSync(outPath, processHtml(html));
     } else if (entry.name.toLowerCase().endsWith('.js')) {
       const js = fs.readFileSync(srcPath, 'utf8');
-      fs.writeFileSync(outPath, obfuscate(js));
+      fs.writeFileSync(outPath, entry.name === 'sw.js' ? js : obfuscate(js));
     } else {
       fs.copyFileSync(srcPath, outPath);
     }
