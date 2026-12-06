@@ -63,6 +63,11 @@ header{
 .navlinks{flex:1;display:flex;justify-content:center;align-items:center;gap:18px;font-size:14px;font-weight:500;}
 .navlinks a{text-decoration:none;color:var(--ink-dim);transition:color .15s;white-space:nowrap;}
 .navlinks a:hover{color:var(--ink);}
+/* 6 Dec: links to other pages sit apart from the page's own sections and read as buttons */
+.navpages{display:flex;align-items:center;gap:8px;margin-left:6px;padding-left:16px;border-left:1px solid rgba(255,255,255,.22);}
+.navlinks .navpages a{color:var(--ink);border:1px solid rgba(255,255,255,.28);border-radius:8px;padding:5px 10px;}
+.navlinks .navpages a::after{content:" \2197";font-size:11px;opacity:.7;}
+.navlinks .navpages a:hover{border-color:var(--coral);}
 .navcta{
   display:inline-flex;align-items:center;gap:8px;
   background:var(--coral);color:#fff;text-decoration:none;
@@ -80,6 +85,8 @@ header{
 .navdrop a{display:block;padding:13px 4px;color:var(--ink);text-decoration:none;font-size:15.5px;font-weight:500;border-bottom:1px solid rgba(255,255,255,.07);}
 .navdrop a:last-child{border-bottom:none;}
 .navdrop a:active{color:var(--coral);}
+.navdrop-h{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--coral);padding:16px 4px 4px;}
+.navdrop a.navdrop-page::after{content:" \2197";font-size:13px;opacity:.7;}
 @media(max-width:1300px){
   .navlinks{display:none;}
   .navmenu-btn{display:inline-flex;}
@@ -348,22 +355,21 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
   <div class="wrap nav">
     <a class="brand" href="./"><span class="dot"></span>BoatRun</a>
     <nav class="navlinks">
-      <a href="#lanes">Lanes &amp; Hazards</a>
       <a href="#rowers">Rowers</a>
-      <a href="./courses.html">Courses</a>
+      <a href="#courses">Sectors</a>
+      <a href="#lanes">Lanes &amp; Hazards</a>
       <a href="#planning">Planning</a>
       <a href="#erg">Erg</a>
       <a href="#coaches">Coaches</a>
-      <a href="#analysis">Analysis</a>
+      <a href="#analysis">Analyser</a>
       <a href="#head-to-head">Head to Head</a>
-      <a href="#trends">Trends</a>
-      <a href="#integrations">Integrations</a>
-      <a href="#spectator">Spectator</a>
       <a href="#pricing">Plans</a>
-      <a href="./clubs.html">Clubs</a>
-      <a href="./quickstart.html">Quick Start</a>
-      <a href="./guide.html">Guide</a>
-      <a href="./stroke-curve.html">Stroke Curve</a>
+      <span class="navpages">
+        <a href="./quickstart.html">Quick Start</a>
+        <a href="./guide.html">Guide</a>
+        <a href="./courses.html">Courses</a>
+        <a href="./clubs.html">Clubs</a>
+      </span>
     </nav>
     <div class="navright">
       <a class="btn btn-coral" href="#get-app">Get BoatRun</a>
@@ -371,26 +377,28 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
     </div>
   </div>
   <nav class="navdrop" id="navDrop">
+    <div class="navdrop-h">On this page</div>
     <a href="#telemetry">Real-Time Telemetry</a>
-    <a href="#lanes">Lanes, Dividers &amp; Hazards</a>
     <a href="#rowers">Rowers</a>
     <a href="#courses">Sectors &amp; Courses</a>
-    <a href="./courses.html">Courses</a>
-    <a href="#planning">Season Planning &amp; Training Load</a>
+    <a href="#lanes">Lanes, Dividers &amp; Hazards</a>
+    <a href="#planning">Season Planning</a>
+    <a href="#load">Training Load</a>
     <a href="#erg">Erg &amp; Squad Erg</a>
     <a href="#coaches">Coaches &mdash; free</a>
     <a href="#analysis">Web Analyser</a>
     <a href="#head-to-head">Head to Head</a>
-    <a href="#load">Training Load</a>
     <a href="#trends">Trends &amp; Personal Bests</a>
     <a href="#integrations">Partner Integrations</a>
     <a href="#spectator">Spectator</a>
     <a href="#pricing">Plans</a>
-    <a href="./clubs.html">Clubs</a>
-    <a href="./quickstart.html">Quick Start</a>
-    <a href="./guide.html">Guide</a>
-    <a href="./stroke-curve.html">Stroke Curve</a>
-    <a href="https://boatrun.au/analyser.html">Web Analyser</a>
+    <div class="navdrop-h">Other pages</div>
+    <a class="navdrop-page" href="./quickstart.html">Quick Start</a>
+    <a class="navdrop-page" href="./guide.html">User Guide</a>
+    <a class="navdrop-page" href="./courses.html">Courses</a>
+    <a class="navdrop-page" href="./clubs.html">Clubs</a>
+    <a class="navdrop-page" href="./stroke-curve.html">Stroke Curve</a>
+    <a class="navdrop-page" href="https://boatrun.au/analyser.html">Web Analyser</a>
   </nav>
 </header>
 
@@ -433,6 +441,55 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
   </div>
 </section>
 
+<!-- 4. FOR ROWERS -->
+<section id="rowers" style="background:#EFEDE6;">
+  <div class="wrap feature-row rev">
+    <div>
+      <span class="eyebrow section-eyebrow">For Rowers</span>
+      <h2 class="section-h">Your Cockpit on the Water</h2>
+      <p class="section-p">Mount your phone and go. BoatRun delivers a high-contrast, sun-readable metric overlay with immediate feedback to keep you in perfect form.</p>
+      <ul class="checklist">
+        <li>Custom workouts — pick a type, tap to load</li>
+        <li>Real-time visual metrics and stroke curve with ideal stroke template overlays</li>
+        <li>Automatically sync sessions to your personal Google Drive and send them to your coach</li>
+        <li>Today's planned workout pops up ready to load when you open the app</li>
+        <li>A quick morning check-in and your watch's training load numbers keep your training load honest</li>
+      </ul>
+    </div>
+    <div class="fr-media">
+      <div class="shot">
+        <img src="screenshot-live-metrics.png" alt="BoatRun rower cockpit — live metrics">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. SECTORS & COURSES -->
+<section id="courses">
+  <div class="wrap feature-row">
+    <div>
+      <span class="eyebrow section-eyebrow">Sectors &amp; Courses</span><span class="pro-tag">PRO</span>
+      <h2 class="section-h">Race Your Own Stretch of Water</h2>
+      <p class="section-p">A sector is a timed stretch between a start line and a finish line. Draw your own, or download a ready-made course in the app. Row through it on any session and BoatRun times you automatically, keeps your PB, and races you against it live.</p>
+      <ul class="checklist">
+        <li>Automatic timing between start and finish gates, every time you row through</li>
+        <li>Pre-arm a sector for hands free head racing</li>
+        <li>Live metres to the finish for entire sector</li>
+        <li>Live metres comparison against your PB or a target time</li>
+        <li>Sector history, personal bests and side-by-side track playback in the Analyser</li>
+        <li>Ready-made head race courses, downloaded straight into the app from COURSE ▸ Sectors ▸ Download courses</li>
+        <li>Courses can bring the lanes, dividers and hazards for that stretch of water with them</li>
+      </ul>
+      <a class="btn btn-coral" style="margin-top:22px;" href="./courses.html">Browse Courses</a>
+    </div>
+    <div class="fr-media">
+      <div class="shot">
+        <img src="screenshot-sectors.png" alt="BoatRun live sector — metres to the finish and ahead or behind your PB">
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- 3. LANES, DIVIDERS & HAZARDS -->
 <section id="lanes" style="background:#EFEDE6;">
   <div class="wrap feature-row">
@@ -462,55 +519,6 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
     <div class="fr-media">
       <div class="shot">
         <img src="screenshot-hazards.png" alt="BoatRun live map with lanes, dividers and a hazard warning">
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- 4. FOR ROWERS -->
-<section id="rowers">
-  <div class="wrap feature-row rev">
-    <div>
-      <span class="eyebrow section-eyebrow">For Rowers</span>
-      <h2 class="section-h">Your Cockpit on the Water</h2>
-      <p class="section-p">Mount your phone and go. BoatRun delivers a high-contrast, sun-readable metric overlay with immediate feedback to keep you in perfect form.</p>
-      <ul class="checklist">
-        <li>Custom workouts — pick a type, tap to load</li>
-        <li>Real-time visual metrics and stroke curve with ideal stroke template overlays</li>
-        <li>Automatically sync sessions to your personal Google Drive and send them to your coach</li>
-        <li>Today's planned workout pops up ready to load when you open the app</li>
-        <li>A quick morning check-in and your watch's training load numbers keep your training load honest</li>
-      </ul>
-    </div>
-    <div class="fr-media">
-      <div class="shot">
-        <img src="screenshot-live-metrics.png" alt="BoatRun rower cockpit — live metrics">
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- 5. SECTORS & COURSES -->
-<section id="courses" style="background:#EFEDE6;">
-  <div class="wrap feature-row">
-    <div>
-      <span class="eyebrow section-eyebrow">Sectors &amp; Courses</span><span class="pro-tag">PRO</span>
-      <h2 class="section-h">Race Your Own Stretch of Water</h2>
-      <p class="section-p">A sector is a timed stretch between a start line and a finish line. Draw your own, or download a ready-made course in the app. Row through it on any session and BoatRun times you automatically, keeps your PB, and races you against it live.</p>
-      <ul class="checklist">
-        <li>Automatic timing between start and finish gates, every time you row through</li>
-        <li>Pre-arm a sector for hands free head racing</li>
-        <li>Live metres to the finish for entire sector</li>
-        <li>Live metres comparison against your PB or a target time</li>
-        <li>Sector history, personal bests and side-by-side track playback in the Analyser</li>
-        <li>Ready-made head race courses, downloaded straight into the app from COURSE ▸ Sectors ▸ Download courses</li>
-        <li>Courses can bring the lanes, dividers and hazards for that stretch of water with them</li>
-      </ul>
-      <a class="btn btn-coral" style="margin-top:22px;" href="./courses.html">Browse Courses</a>
-    </div>
-    <div class="fr-media">
-      <div class="shot">
-        <img src="screenshot-sectors.png" alt="BoatRun live sector — metres to the finish and ahead or behind your PB">
       </div>
     </div>
   </div>
@@ -554,8 +562,30 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
   </div>
 </section>
 
+<!-- TRAINING LOAD -->
+<section id="load" style="background:#EFEDE6;">
+  <div class="wrap feature-row rev">
+    <div>
+      <span class="eyebrow section-eyebrow">Plan &amp; Load</span>
+      <h2 class="section-h">Train Hard, Arrive Fresh</h2>
+      <p class="section-p">Build the season around your races, then let your load tell you how hard to go today.</p>
+      <ul class="checklist">
+        <li>Season plan in loading cycles &mdash; Medium, Hard, Hard+ and Recovery weeks, then taper and race &mdash; with block templates and drag-and-drop workouts</li>
+        <li>Acute load, chronic load and load ratio on the same Garmin-style scale, from every row, erg and other session</li>
+        <li>Today's suggestion with an optimal load range, and a projection of how fresh you'll be on race day</li>
+        <li>Daily check-in for sleep, soreness, energy, resting HR and HRV</li>
+        <li>One calendar for your own plan and your squads' plans, planned up to a year ahead</li>
+        <li>Share load and check-ins with your coach &mdash; only if you turn it on</li>
+      </ul>
+    </div>
+    <div class="fr-media">
+      <div class="shot"><img src="screenshot-analyser-load.jpg" alt="BoatRun training load chart with acute, chronic and load ratio" loading="lazy"></div>
+    </div>
+  </div>
+</section>
+
 <!-- 7. ERG MODE -->
-<section id="erg" style="background:#EFEDE6;">
+<section id="erg">
   <div class="wrap feature-row">
     <div>
       <span class="eyebrow section-eyebrow">Erg &amp; Squad Erg</span>
@@ -649,28 +679,6 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
         <figure class="vid"><video src="h2h-380m.mp4" poster="h2h-380m.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Head to head replay of seven boats over 380 m"></video><figcaption>380 m &middot; seven crews, regatta day</figcaption></figure>
         <figure class="vid"><video src="h2h-5000m.mp4" poster="h2h-5000m.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Head to head replay of two scullers over 5000 m"></video><figcaption>5000 m &middot; two scullers, two days</figcaption></figure>
       </div>
-    </div>
-  </div>
-</section>
-
-<!-- TRAINING LOAD -->
-<section id="load">
-  <div class="wrap feature-row rev">
-    <div>
-      <span class="eyebrow section-eyebrow">Plan &amp; Load</span>
-      <h2 class="section-h">Train Hard, Arrive Fresh</h2>
-      <p class="section-p">Build the season around your races, then let your load tell you how hard to go today.</p>
-      <ul class="checklist">
-        <li>Season plan in loading cycles &mdash; Medium, Hard, Hard+ and Recovery weeks, then taper and race &mdash; with block templates and drag-and-drop workouts</li>
-        <li>Acute load, chronic load and load ratio on the same Garmin-style scale, from every row, erg and other session</li>
-        <li>Today's suggestion with an optimal load range, and a projection of how fresh you'll be on race day</li>
-        <li>Daily check-in for sleep, soreness, energy, resting HR and HRV</li>
-        <li>One calendar for your own plan and your squads' plans, planned up to a year ahead</li>
-        <li>Share load and check-ins with your coach &mdash; only if you turn it on</li>
-      </ul>
-    </div>
-    <div class="fr-media">
-      <div class="shot"><img src="screenshot-analyser-load.jpg" alt="BoatRun training load chart with acute, chronic and load ratio" loading="lazy"></div>
     </div>
   </div>
 </section>
