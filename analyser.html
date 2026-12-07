@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261206_64">
+<meta name="br-build" content="Analyser_261207_65">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3823,7 +3823,7 @@ var SEC_TARGETS=(()=>{try{const v=JSON.parse(localStorage.getItem('br_sec_target
 function secTargetsMerge(remote){
   const r=remote&&typeof remote==='object'?remote:{};
   let need=false;
-  Object.keys(r).forEach(id=>{const x=r[id];if(!x||!x.mode)return;const l=SEC_TARGETS[id];if(!l||(x.t||0)>(l.t||0))SEC_TARGETS[id]={mode:x.mode,ms:x.ms||0,t:x.t||0};});
+  Object.keys(r).forEach(id=>{const x=r[id];if(!x||!x.mode)return;const l=SEC_TARGETS[id];if(!l||(x.t||0)>(l.t||0)){SEC_TARGETS[id]={mode:x.mode,ms:x.ms||0,t:x.t||0};if(x.mode==='row'){SEC_TARGETS[id].at=x.at||0;SEC_TARGETS[id].date=x.date||null;SEC_TARGETS[id].tr=Array.isArray(x.tr)?x.tr:null;}}});   /* 7 Dec: keep the phone's PAST ROW target */
   Object.keys(SEC_TARGETS).forEach(id=>{const l=SEC_TARGETS[id],x=r[id];if(!x||(l.t||0)>(x.t||0))need=true;});
   try{localStorage.setItem('br_sec_targets',JSON.stringify(SEC_TARGETS));}catch{}
   return need;
@@ -3839,6 +3839,7 @@ function pushSecTargets(){
 function secTargetOf(x){
   const t=SEC_TARGETS[x.id];
   if(t&&t.mode==='plan'&&t.ms>0)return {mode:'plan',ms:t.ms};
+  if(t&&t.mode==='row'&&t.ms>0)return {mode:'row',ms:t.ms,date:t.date};   /* 7 Dec: a past row, picked on the phone */
   if(x.best&&x.best.timeMs>0)return {mode:t&&t.mode==='pbpace'?'pbpace':'pb',ms:x.best.timeMs};   /* 3 Dec: pb = your actual PB row, pbpace = even pace in your PB time */
   return null;
 }
@@ -4854,7 +4855,7 @@ function secTileHtml(x){
   return '<div data-sec-open="'+_secEsc(x.id)+'" style="background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;display:flex;align-items:center;gap:10px;cursor:pointer;">'
     +'<div style="flex:1;min-width:0;"><div style="font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">'+_secEsc(x.name)+(x.club?' <span style="font-size:10px;font-weight:800;letter-spacing:.05em;color:#fff;background:#1a5276;border-radius:4px;padding:1px 6px;vertical-align:2px;">CLUB \u00b7 '+_secEsc(x.clubName||x.club)+'</span>':'')+(x.venue?' <span style="font-size:10px;font-weight:800;letter-spacing:.05em;color:#fff;background:#8e44ad;border-radius:4px;padding:1px 6px;vertical-align:2px;">VENUE'+(x.venueArea?' \u00b7 '+_secEsc(x.venueArea):'')+'</span>':'')+'</div>'
     +'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;"><span style="font-size:11px;color:var(--muted);">'+n+' result'+(n===1?'':'s')+'</span>'
-    +'<span style="display:inline-block;white-space:nowrap;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+(isPlan?'#bfe3f7':tg?'#b9e8c6':'#dcdce0')+';color:#000;">'+(tg?(isPlan?'Target '+fmtRecordTime(tg.ms):tg.mode==='pbpace'?'Target PB pace':'Target PB row')+' \u00b7 '+fmtPaceU(sectorPace(tg.ms,x.distance)):'No target')+'</span></div>'
+    +'<span style="display:inline-block;white-space:nowrap;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+(isPlan?'#bfe3f7':tg?'#b9e8c6':'#dcdce0')+';color:#000;">'+(tg?(isPlan?'Target '+fmtRecordTime(tg.ms):tg.mode==='row'?'Target '+(tg.date?new Date(tg.date).toLocaleDateString(undefined,{day:'numeric',month:'short'}):'past')+' row':tg.mode==='pbpace'?'Target PB pace':'Target PB row')+' \u00b7 '+fmtPaceU(sectorPace(tg.ms,x.distance)):'No target')+'</span></div>'
     +'<div style="display:flex;gap:8px;">'
     +col('PB',b?fmtRecordTime(b.timeMs):'--',b?'#1b7a34':'var(--muted)')
     +col('DISTANCE',x.distance+' m','var(--text)')
@@ -5402,13 +5403,13 @@ window.openSectorDetail=function(id,fromList){
         +(!s.club&&!clubM&&eds.length?'<button data-det="addclub" style="'+btn+'flex:0 0 auto;padding:8px 12px;">ADD TO CLUB</button>':'')
         +(canRm?'<button data-det="rmclub" style="'+btn+'flex:0 0 auto;padding:8px 12px;color:#f54040;">REMOVE FROM CLUB</button>':'')+'</div>';
      }}
-    {const tc=SEC_TARGETS[id]||{}, plan=tc.mode==='plan', pace=tc.mode==='pbpace';
+    {const tc=SEC_TARGETS[id]||{}, plan=tc.mode==='plan', pace=tc.mode==='pbpace', row=tc.mode==='row'&&tc.ms>0;
       const seg=(on)=>'flex:1;padding:7px 6px;border-radius:7px;border:none;font-size:11px;font-weight:600;cursor:pointer;'+(on?'background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15);':'background:transparent;color:var(--text);');
       h+='<div style="'+card+'padding:12px 14px;margin-bottom:10px;">'
         +'<div style="font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;">TARGET</div>'
         +'<div style="display:flex;gap:2px;background:var(--s3);border-radius:9px;padding:2px;margin-bottom:8px;">'
-        +'<button data-tmode="pb" style="'+seg(!plan&&!pace)+'" title="Your actual PB row, metre by metre">PB ROW</button><button data-tmode="pbpace" style="'+seg(pace)+'" title="Even pace finishing in your PB time">PB PACE</button><button data-tmode="plan" style="'+seg(plan)+'" title="Even pace finishing in the time you set">SET TIME</button></div>'
-        +(plan?'':'<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">'+(!b?'No PB yet.':pace?'The phone shows metres ahead or behind a boat at even pace finishing in your PB time.':'The phone shows metres ahead or behind your actual PB row, metre by metre.')+'</div>');
+        +'<button data-tmode="pb" style="'+seg(!plan&&!pace&&!row)+'" title="Your actual PB row, metre by metre">PB ROW</button><button data-tmode="pbpace" style="'+seg(pace)+'" title="Even pace finishing in your PB time">PB PACE</button><button data-tmode="plan" style="'+seg(plan)+'" title="Even pace finishing in the time you set">SET TIME</button></div>'
+        +(plan?'':'<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">'+(row?'Target: your row on '+(tc.date?new Date(tc.date).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'a past day')+' ('+fmtRecordTime(tc.ms)+'). Change it on the phone (sector card, YOUR TIMES), or pick another target here.':!b?'No PB yet.':pace?'The phone shows metres ahead or behind a boat at even pace finishing in your PB time.':'The phone shows metres ahead or behind your actual PB row, metre by metre.')+'</div>');
       if(plan){
         const ms=tc.ms>0?tc.ms:(b?b.timeMs:0), t0=Math.round(ms/1000),hh=Math.floor(t0/3600),mm=Math.floor(t0%3600/60),ss=t0%60;
         const none=!(t0>0);   /* 3 Dec: no time yet -> grey h : mm : ss placeholders */
