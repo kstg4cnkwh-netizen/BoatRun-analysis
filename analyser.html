@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_66">
+<meta name="br-build" content="Analyser_261207_67">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9329,10 +9329,11 @@ function buildMeta(fname,sum) {
     :(_canBoat?' <span title="Set the boat type" onclick="editSessionBoat()" style="cursor:pointer;font-size:11px;font-weight:700;border:1px dashed rgba(255,255,255,.6);border-radius:4px;padding:1px 7px;color:rgba(255,255,255,.85);vertical-align:middle;">+ Boat</span>':'');
  const _locName=(sum&&sum.loc_name)||(_cs&&_cs.fileId&&(()=>{let n=_fidNames[_cs.fileId];if(!n){try{const f=(AnalyserDrive.cachedList('RowSess_')||[]).find(x=>x.id===_cs.fileId);if(f)n=f.name;}catch(e){}}return n?locFromFilename(n):null;})())||null;
  const _isRace=(sum&&sum.race!=null)?!!sum.race:!!(_cs&&_cs.fileId&&raceOfFid(_cs.fileId));
-  const _canRace=_canBoat;
+  /* 7 Dec: one tap on + Race / RACE in the header, instead of hunting in the boat picker (erg sessions too) */
+  const _canRace=!!(_cs&&_cs.fileId&&!_cs.squadCode);
   const raceBadge=_isRace
-    ?' <span title="Race'+(_canRace?' \u2013 change it with the boat type':'')+'"'+(_canRace?' onclick="editSessionBoat()"':'')+' style="'+(_canRace?'cursor:pointer;':'')+'font-size:12px;font-weight:800;background:#c0392b;border-radius:4px;padding:1px 7px;color:#fff;letter-spacing:.04em;vertical-align:middle;">\u{1F3C1} RACE</span>'
-    :'';
+    ?' <span title="Race'+(_canRace?' \u2013 tap to unmark':'')+'"'+(_canRace?' onclick="toggleSessionRace()"':'')+' style="'+(_canRace?'cursor:pointer;':'')+'font-size:12px;font-weight:800;background:#c0392b;border-radius:4px;padding:1px 7px;color:#fff;letter-spacing:.04em;vertical-align:middle;">\u{1F3C1} RACE</span>'
+    :(_canRace?' <span title="Mark this session as a race" onclick="toggleSessionRace()" style="cursor:pointer;font-size:11px;font-weight:700;border:1px dashed rgba(255,255,255,.6);border-radius:4px;padding:1px 7px;color:rgba(255,255,255,.85);vertical-align:middle;">+ Race</span>':'');
   document.getElementById('hdrmeta').innerHTML=
     '<span class="hdrname" style="cursor:pointer;border-bottom:1px dotted rgba(255,255,255,.5);font-size:19px;font-weight:700;" onclick="renameCurrentSession()" title="Tap to rename">'+safe+'</span>'
     +' <span style="color:var(--muted);font-size:12px;">✎</span>'+btBadge+raceBadge+sqBadge+'<br><span style="font-size:12px;font-weight:400;color:rgba(255,255,255,.75);">'+date+(time?' '+time:'')+' · '+dist+' · '+dur+(_locName?' · \u{1F4CD} '+_locName.replace(/&/g,'&amp;').replace(/</g,'&lt;'):'')+'</span>'
