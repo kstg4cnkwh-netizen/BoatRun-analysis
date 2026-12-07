@@ -160,14 +160,27 @@ html{scroll-padding-top:76px;}
   </div>
 </header>
 
+<style>
+/* 7 Dec: the course list now comes from the BoatRun venue database - the same list the app shows */
+#vMap{height:420px;border-radius:16px;overflow:hidden;background:#0E3346;margin-bottom:18px;position:relative;z-index:0;isolation:isolate;}
+@media(max-width:640px){#vMap{height:300px;}}
+#secList{display:block;}
+.vgrp{margin-bottom:26px;}
+.vrows{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;}
+.vrow{background:#fff;border:2px solid rgba(14,20,32,.08);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer;}
+.vrow.sel{border-color:#ff2fd0;}
+.vrow .g{flex:1;min-width:0;}
+.vrow h4{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vrow .sbtn{flex:0 0 auto;}
+</style>
 <section class="hero">
   <div class="wrap">
     <span class="eyebrow hero-eyebrow">Courses · Pro</span>
     <h1>Courses</h1>
-    <p>Ready-made timed courses. Add one to BoatRun and every time you row through it you get a time, a personal best, and live metres ahead or behind your PB. Courses can also carry the lanes, dividers and hazards for that water — shown on your map, with a warning while you row.</p>
+    <p>Rowing venues and their official courses. Everyone rowing there is timed on the same course, so PBs, squads and Head to Heads line up. Every time you row through one you get a time, a personal best, and live metres ahead or behind your PB.</p>
     <div class="steps">
-      <div class="step"><b>1 · OPEN THE APP</b><span>In BoatRun go to HOME ▸ SECTORS ▸ COURSES. Every course on this page is listed there.</span></div>
-      <div class="step"><b>2 · DOWNLOAD</b><span>Tap DOWNLOAD on a course. It is added to your Sectors on the phone and in the Web Analyser, with its lanes and hazards added to LINES.</span></div>
+      <div class="step"><b>1 · OPEN THE APP</b><span>In BoatRun go to HOME ▸ SECTORS ▸ COURSES. Every venue on this page is listed there, and courses near you appear by themselves.</span></div>
+      <div class="step"><b>2 · ADD</b><span>Tap a venue, then add its courses. Or tap Open in BoatRun on this page, on your phone.</span></div>
       <div class="step"><b>3 · ROW</b><span>Row through it and you are timed automatically. In the Analyser, tap Scan all to find your past times.</span></div>
     </div>
   </div>
@@ -175,31 +188,22 @@ html{scroll-padding-top:76px;}
 
 <section class="list">
   <div class="wrap">
+    <div id="vMap"></div>
     <div class="tools">
-      <input type="search" id="secSearch" class="search" placeholder="Search courses or places" autocomplete="off">
-      <div class="chips" id="areaChips"></div>
+      <input type="search" id="secSearch" class="search" placeholder="Search venues, areas or courses" autocomplete="off">
+      <button class="sbtn sbtn-ghost" id="nearBtn" type="button" style="flex:0 0 auto;">Near me</button>
     </div>
+    <div class="chips" id="areaChips" style="margin-bottom:18px;"></div>
     <div id="secList"><div class="msg">Loading courses…</div></div>
-    <p class="credit">Map imagery © Esri. Green line = start gate, red line = finish gate, orange line = course. Yellow with arrows = lane, dashed red = divider, orange triangle = hazard. The Download button here saves the course file for importing in the Web Analyser (Sectors ▸ Import).</p>
+    <p class="credit">Map imagery © Esri. Green = start, red = finish, pink = course.</p>
     <div class="howto">
-      <h3>Want your course listed?</h3>
-      <p>Draw it in the Web Analyser (Sectors → ✎ Draw), tap Share, and email the file to <a href="mailto:support@boatrun.au?subject=BoatRun%20course%20for%20the%20website">support@boatrun.au</a> with the river and club name.</p>
-      <p>To add your club's lanes, dividers and hazards, open the course file in the <a href="./lines.html">Lanes &amp; Hazards editor</a>, draw them, download the file and email it the same way.</p>
+      <h3>Lanes and hazards</h3>
+      <p>Lanes, dividers and hazards come from clubs: in BoatRun, NAVIGATION ▸ follow your club. To add your club's, use the <a href="./lines.html">Lanes &amp; Hazards editor</a> and email the file to <a href="mailto:support@boatrun.au?subject=BoatRun%20club%20lines">support@boatrun.au</a>.</p>
+      <h3 style="margin-top:14px;">Want a venue added?</h3>
+      <p>Email <a href="mailto:support@boatrun.au?subject=New%20BoatRun%20venue">support@boatrun.au</a> with the venue and its courses.</p>
     </div>
   </div>
 </section>
-
-<div class="modal" id="mapModal">
-  <div class="modal-panel">
-    <div class="modal-hd">
-      <div class="modal-title" id="mmTitle"></div>
-      <a class="sbtn sbtn-coral" id="mmDl" href="#" download>Download</a>
-      <button class="sbtn sbtn-ghost" id="mmClose" type="button">Close</button>
-    </div>
-    <div id="mmMap"></div>
-    <div class="legend"><span><i style="background:#2ee06a"></i>Start</span><span><i style="background:#f54040"></i>Finish</span><span><i style="background:#ffb020"></i>Course</span><span><i style="background:#ffd60a"></i>Lane</span><span><i style="background:repeating-linear-gradient(90deg,#ff3b30 0 6px,transparent 6px 9px)"></i>Divider</span><span><i style="background:#ff9500"></i>Hazard</span></div>
-  </div>
-</div>
 
 <footer>
   <div class="wrap foot">
@@ -208,203 +212,110 @@ html{scroll-padding-top:76px;}
   </div>
 </footer>
 
+
 <script>
-/* ═══════════════════════════════════════════════════════════════════
-   The course list lives in courses.json (next to this page), NOT here.
-   The BoatRun app reads the same courses.json, so adding a line there
-   updates this page and the app together — no app update needed.
-   A course file may also hold "lines" (lanes, dividers, hazards) added
-   with lines.html. They are drawn on that file's maps here and added to
-   the rower's LINES in the app.
-   ═══════════════════════════════════════════════════════════════════ */
-const COURSES_INDEX = 'courses.json';
-
-(function(){
-  var b=document.getElementById('navMenuBtn'), d=document.getElementById('navDrop');
-  if(!b||!d)return;
-  function set(o){d.classList.toggle('open',o);b.classList.toggle('open',o);b.setAttribute('aria-expanded',o?'true':'false');}
-  b.addEventListener('click',function(e){e.stopPropagation();set(!d.classList.contains('open'));});
-  d.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});
-  document.addEventListener('click',function(e){if(!d.contains(e.target)&&!b.contains(e.target))set(false);});
-  window.addEventListener('resize',function(){if(window.innerWidth>1080)set(false);});
-})();
-
-const GATE_HALF_M = 100;
-const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-let ITEMS = [], AREA = 'all', QUERY = '', thumbMaps = [], modalMap = null, thumbObs = null;
-
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function secLatLon(x,y,o){const R=6371000,k=Math.PI/180;return [o.lat+y/(R*k),o.lon+x/(R*k*Math.cos(o.lat*k))];}
-function secGate(ref,isStart){
-  const n=ref.length, L=ref[n-1][2];
-  let g,a,b;
-  if(isStart){g=ref[0];let k=1;while(k<n-1&&ref[k][2]<20)k++;a=ref[0];b=ref[k];}
-  else{g=ref[n-1];let k=n-2;while(k>0&&ref[k][2]>L-20)k--;a=ref[k];b=ref[n-1];}
-  const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1;
-  return {x:g[0],y:g[1],ux:dx/len,uy:dy/len};
-}
-function validSector(s){return !!(s&&s.origin&&isFinite(+s.origin.lat)&&isFinite(+s.origin.lon)&&Array.isArray(s.ref)&&s.ref.length>=2);}
-function drawSector(map,sec,w){
-  const o=sec.origin;
-  const line=L.polyline(sec.ref.map(p=>secLatLon(p[0],p[1],o)),{color:'#ffb020',weight:w,opacity:0.95}).addTo(map);
-  [[true,'#2ee06a','Start'],[false,'#f54040','Finish']].forEach(([st,col,t])=>{
-    const g=secGate(sec.ref,st), nx=-g.uy, ny=g.ux;
-    const a=secLatLon(g.x+nx*GATE_HALF_M,g.y+ny*GATE_HALF_M,o), b=secLatLon(g.x-nx*GATE_HALF_M,g.y-ny*GATE_HALF_M,o);
-    L.polyline([a,b],{color:col,weight:w,opacity:0.95}).bindTooltip(t).addTo(map);
-  });
-  return line;
-}
-/* ── Lanes, dividers and hazards carried in a course file ── */
-function lnMode(m){return m==='divider'||m==='hazard'?m:'lane';}
-function lnPts(r){return Array.isArray(r&&r.pts)?r.pts.filter(p=>Array.isArray(p)&&isFinite(+p[0])&&isFinite(+p[1])).map(p=>[+p[0],+p[1]]):[];}
-function hav(a,b){const R=6371000,r=Math.PI/180,dLat=(b[0]-a[0])*r,dLon=(b[1]-a[1])*r,x=Math.sin(dLat/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLon/2)**2;return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
-function brg(a,b){const r=Math.PI/180,p1=a[0]*r,p2=b[0]*r,dl=(b[1]-a[1])*r;return (Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl))/r+360)%360;}
-function dest(a,b,d){const R=6371000,r=Math.PI/180,br=b*r,p1=a[0]*r,l1=a[1]*r,dd=d/R;const p2=Math.asin(Math.sin(p1)*Math.cos(dd)+Math.cos(p1)*Math.sin(dd)*Math.cos(br));return [p2/r,(l1+Math.atan2(Math.sin(br)*Math.sin(dd)*Math.cos(p1),Math.cos(dd)-Math.sin(p1)*Math.sin(p2)))/r];}
-function lnArrows(p){const out=[];let carry=60;for(let i=0;i<p.length-1;i++){const len=hav(p[i],p[i+1]),b=brg(p[i],p[i+1]);if(len<1)continue;let d=Math.min(carry,len/2);while(d<len){out.push({p:dest(p[i],b,d),b});d+=120;}carry=d-len;}return out;}
-function hazIcon(s){return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],html:'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24"><path d="M12 2 L23 21 L1 21 Z" fill="#ff9500" stroke="#000" stroke-width="1.6"/><path d="M12 8 V14 M12 16.5 V18" stroke="#000" stroke-width="2.4" stroke-linecap="round"/></svg>'});}
-function drawLines(map,lines,big){
-  (lines||[]).forEach(r=>{
-    const m=lnMode(r.mode),p=lnPts(r),nm=esc(r.name||'');
-    if(m==='hazard'&&p.length===1){L.marker(p[0],{icon:hazIcon(big?26:18),interactive:!!big}).bindTooltip(nm).addTo(map);return;}
-    if(p.length<2)return;
-    L.polyline(p,{color:'#000',weight:big?8:6,opacity:.4,interactive:false}).addTo(map);
-    L.polyline(p,{color:m==='hazard'?'#ff9500':m==='divider'?'#ff3b30':'#ffd60a',weight:big?4:3,opacity:1,dashArray:m==='divider'?'12 8':null}).bindTooltip(nm).addTo(map);
-    if(m==='lane'&&big)lnArrows(p).forEach(a=>L.marker(a.p,{interactive:false,icon:L.divIcon({className:'',iconSize:[20,20],iconAnchor:[10,10],html:'<svg width="20" height="20" viewBox="0 0 24 24" style="transform:rotate('+a.b.toFixed(0)+'deg)"><path d="M12 2 L21 21 L12 16 L3 21 Z" fill="#ffd60a" stroke="#000" stroke-width="1.5"/></svg>'})}).addTo(map));
-    if(m==='hazard')L.marker(p[Math.floor(p.length/2)],{icon:hazIcon(big?26:18),interactive:false}).addTo(map);
-  });
-}
-function lnCount(lines){
-  if(!lines||!lines.length)return '';
-  const h=lines.filter(x=>lnMode(x.mode)==='hazard').length,l=lines.length-h;
-  return ' · '+[l?l+' lane'+(l===1?'':'s'):'',h?h+' hazard'+(h===1?'':'s'):''].filter(Boolean).join(', ');
-}
-function fmtDist(m){return m>=1000?(m/1000).toFixed(m%1000===0?0:2)+' km':m+' m';}
-
-async function loadAll(){
-  const box=document.getElementById('secList');
-  let files=[];
-  try{
-    const r=await fetch(COURSES_INDEX,{cache:'no-cache'});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    const d=await r.json();
-    files=Array.isArray(d)?d:(d&&Array.isArray(d.courses)?d.courses:[]);
-  }catch(err){
-    console.warn('courses.json failed:',err);
-    box.innerHTML='<div class="msg">Course list could not be loaded — try again shortly.</div>';
-    return;
+/* 7 Dec: venues and courses from the BoatRun database (venueNames + venue tiles), exactly
+   what the app's COURSES list reads, so the website and the app always match.
+   courses.json is no longer used by this page. */
+(async function () {
+  const DB = 'https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app/';
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const km = m => m >= 1000 ? (m / 1000).toFixed(m % 1000 ? 2 : 0) + ' km' : m + ' m';
+  const want = (new URLSearchParams(location.search).get('v') || '').replace(/[^A-Za-z0-9_-]/g, '');
+  const listEl = document.getElementById('secList'), chipsEl = document.getElementById('areaChips'), qEl = document.getElementById('secSearch');
+  let items = [], area = 'all', me = null, sel = want || null, line = null;
+  const tiles = {};
+  let map = null, fg = null;
+  try {
+    map = L.map('vMap', { zoomControl: true, attributionControl: true, worldCopyJump: true });
+    map.attributionControl.setPrefix('');
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' }).addTo(map);
+    fg = L.featureGroup().addTo(map);
+    map.setView([-25, 134], 3);
+  } catch (e) { document.getElementById('vMap').style.display = 'none'; }
+  const R = 6371000, k = Math.PI / 180;
+  const pts = v => { const o = v.origin, cs = Math.cos(o.lat * k); return v.ref.map(p => [o.lat + p[1] / (k * R), o.lon + p[0] / (k * R * cs)]); };
+  const dist = (a, b) => { const dl = (b[0] - a[0]) * k, dn = (b[1] - a[1]) * k, x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * k) * Math.cos(b[0] * k) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  async function tile(t) {
+    if (tiles[t]) return tiles[t];
+    try { const r = await fetch(DB + 'venues/' + t + '.json'); tiles[t] = r.ok ? ((await r.json()) || {}) : {}; } catch (e) { tiles[t] = {}; }
+    return tiles[t];
   }
-  if(!files.length){box.innerHTML='<div class="msg">No courses listed yet — check back soon.</div>';return;}
-  const lists=await Promise.all(files.map(async e=>{
-    const area=e.area||'Other', fname=String(e.file||'').split('/').pop();
-    try{
-      const r=await fetch(e.file,{cache:'no-cache'});
-      if(!r.ok)throw new Error('HTTP '+r.status);
-      const d=await r.json();
-      const arr=(d&&d.type==='boatrun-sectors'&&Array.isArray(d.sectors))?d.sectors.filter(validSector):[];
-      const lines=(d&&Array.isArray(d.lines))?d.lines.filter(x=>lnPts(x).length>=(lnMode(x.mode)==='hazard'?1:2)):[];
-      if(!arr.length&&lines.length)return [{linesOnly:true,name:'Lanes & hazards',distance:0,area,note:e.note||'',file:e.file,inFile:0,lines}];
-      if(!arr.length)throw new Error('no courses');
-      return arr.map(s=>({sec:s,name:String(s.name||'Course'),distance:Math.round(+s.distance||0),area,note:e.note||'',file:e.file,inFile:arr.length,lines}));
-    }catch(err){
-      console.warn('Course file failed:',e.file,err);
-      return [{bad:true,name:fname||'Course file',area,note:'',file:e.file}];
+  /* a venue's courses from its tile (an older one-course record has the course at the top) */
+  async function courses(it) {
+    const T = await tile(it.t), V = T[it.vid]; if (!V || V.deleted) return [];
+    const list = V.courses ? Object.values(V.courses) : [V];
+    return list.filter(c => c && !c.deleted && c.origin && Array.isArray(c.ref) && c.ref.length > 1);
+  }
+  try {
+    const r = await fetch(DB + 'venueNames.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('BoatRun could not be reached (' + r.status + ').');
+    const d = (await r.json()) || {};
+    /* same filter as the app: a 4-letter tile, at least one course, not archived */
+    items = Object.keys(d).map(vid => { const x = d[vid] || {}; const c = x.c ? Object.values(x.c).map(q => ({ n: String((q || {}).n || 'Course'), d: Math.round(+(q || {}).d || 0) })).sort((p, q) => p.d - q.d || p.n.localeCompare(q.n)) : (+x.d > 0 ? [{ n: 'Course', d: Math.round(+x.d) }] : []);
+      return { vid, n: String(x.n || 'Venue').slice(0, 40), a: String(x.a || '').slice(0, 60) || 'Other', t: String(x.t || ''), c, o: Array.isArray(x.o) && isFinite(+x.o[0]) && isFinite(+x.o[1]) ? [+x.o[0], +x.o[1]] : null }; })
+      .filter(x => x.t.length === 4 && x.c.length && !d[x.vid].ar);
+  } catch (e) { listEl.innerHTML = '<div class="msg">' + esc(e.message || 'BoatRun could not be reached.') + '</div>'; return; }
+  /* older venues have no start position in the list: take it from their tile */
+  await Promise.all(items.filter(x => !x.o).map(async x => { const v = (await courses(x))[0]; if (v) x.o = pts(v)[0]; }));
+  function shown() {
+    const q = qEl.value.trim().toLowerCase();
+    const s = items.filter(x => (area === 'all' || x.a === area) && (!q || (x.n + ' ' + x.a + ' ' + x.c.map(c => c.n).join(' ')).toLowerCase().includes(q)));
+    if (me) s.forEach(x => { x.km = x.o ? dist(me, x.o) : 1e12; });
+    return s;
+  }
+  function rowHtml(x, extra) {
+    return '<div class="vrow' + (x.vid === sel ? ' sel' : '') + '" data-v="' + esc(x.vid) + '" id="v_' + esc(x.vid) + '"><div class="g"><h4>' + esc(x.n) + '</h4><div class="meta">' + x.c.map(c => esc(c.n) + (c.d && !/\d/.test(c.n) ? ' · ' + km(c.d) : '')).join(', ') + '</div>' + (extra ? '<div class="note">' + extra + '</div>' : '') + '</div>'
+      + '<a class="sbtn sbtn-coral" href="boatrunmetrics://venue?v=' + encodeURIComponent(x.vid) + '">Open in BoatRun</a></div>';
+  }
+  function draw(fit) {
+    const areas = [...new Set(items.map(x => x.a))].sort((a, b) => a.localeCompare(b));
+    chipsEl.innerHTML = areas.length > 1 ? ['all'].concat(areas).map(a => '<button class="chip' + (a === area ? ' on' : '') + '" data-a="' + esc(a) + '">' + (a === 'all' ? 'All areas' : esc(a)) + '</button>').join('') : '';
+    const s = shown();
+    let h = '';
+    if (!items.length) h = '<div class="msg">No courses yet.</div>';
+    else if (!s.length) h = '<div class="msg">No courses match.</div>';
+    else if (me) {
+      h += '<div class="vgrp"><div class="area-h">Nearest first</div><div class="vrows">';
+      s.sort((a, b) => a.km - b.km).forEach(x => { h += rowHtml(x, x.km < 1e11 ? (x.km < 1000 ? Math.round(x.km) + ' m away' : Math.round(x.km / 1000) + ' km away') + ' · ' + esc(x.a) : esc(x.a)); });
+      h += '</div></div>';
+    } else {
+      const g = {}; s.forEach(x => (g[x.a] = g[x.a] || []).push(x));
+      Object.keys(g).sort((a, b) => a.localeCompare(b)).forEach(a => { h += '<div class="vgrp"><div class="area-h">' + esc(a) + ' <span class="n">' + g[a].length + '</span></div><div class="vrows">'; g[a].sort((p, q) => p.n.localeCompare(q.n)).forEach(x => { h += rowHtml(x, ''); }); h += '</div></div>'; });
     }
-  }));
-  ITEMS=lists.flat();
-  buildChips();
-  render();
-}
-
-function buildChips(){
-  const areas=[...new Set(ITEMS.map(i=>i.area))].sort((a,b)=>a.localeCompare(b));
-  const box=document.getElementById('areaChips');
-  if(areas.length<2){box.innerHTML='';return;}
-  box.innerHTML=['all'].concat(areas).map(a=>'<button type="button" class="chip'+(a===AREA?' on':'')+'" data-area="'+esc(a)+'">'+(a==='all'?'All':esc(a))+'</button>').join('');
-  box.querySelectorAll('.chip').forEach(c=>{c.onclick=()=>{AREA=c.dataset.area;buildChips();render();};});
-}
-
-function render(){
-  thumbMaps.forEach(m=>{try{m.remove();}catch(e){}});thumbMaps=[];
-  if(thumbObs)thumbObs.disconnect();
-  const box=document.getElementById('secList');
-  const q=QUERY.trim().toLowerCase();
-  const shown=ITEMS.map((it,i)=>({it,i})).filter(({it})=>(AREA==='all'||it.area===AREA)&&(!q||(it.name+' '+it.area+' '+it.note).toLowerCase().includes(q)));
-  if(!shown.length){box.innerHTML='<div class="msg">No courses match.</div>';return;}
-  const groups={};
-  shown.forEach(x=>{(groups[x.it.area]=groups[x.it.area]||[]).push(x);});
-  let h='';
-  Object.keys(groups).sort((a,b)=>a.localeCompare(b)).forEach(area=>{
-    const g=groups[area].sort((a,b)=>a.it.name.localeCompare(b.it.name));
-    const nc=g.filter(x=>!x.it.linesOnly).length;
-    h+='<div class="area" style="--n:'+g.length+'"><h3 class="area-h">'+esc(area)+'<span class="n">'+nc+' COURSE'+(nc===1?'':'S')+'</span></h3><div class="grid">';
-    g.forEach(({it,i})=>{
-      if(it.bad){
-        h+='<div class="card bad"><div class="thumb">File could not be loaded</div><div class="card-body"><h4>'+esc(it.name)+'</h4><div class="meta">Check the file name in courses.json</div></div></div>';
-        return;
-      }
-      h+='<div class="card"><div class="thumb" data-i="'+i+'" title="Open map"></div><div class="card-body">'
-        +'<h4>'+esc(it.name)+'</h4>'
-        +'<div class="meta">'+(it.linesOnly?esc(it.area)+lnCount(it.lines):'<b>'+fmtDist(it.distance)+'</b> · '+esc(it.area)+(it.inFile>1?' · file has '+it.inFile+' courses':'')+lnCount(it.lines))+'</div>'
-        +(it.note?'<div class="note">'+esc(it.note)+'</div>':'')
-        +'<div class="actions"><button type="button" class="sbtn sbtn-ghost" data-map="'+i+'">Map</button><a class="sbtn sbtn-coral" href="'+esc(it.file)+'" download>Download</a></div>'
-        +'</div></div>';
-    });
-    h+='</div></div>';
+    listEl.innerHTML = h;
+    if (map && fg) {
+      fg.clearLayers();
+      const b = [];
+      s.forEach(x => { if (!x.o) return; b.push(x.o); L.circleMarker(x.o, { radius: 7, color: '#fff', weight: 2, fillColor: x.vid === sel ? '#ff2fd0' : '#FF5A3C', fillOpacity: 1 }).bindTooltip(x.n).on('click', () => pick(x.vid, true)).addTo(fg); });
+      if (me) L.circleMarker(me, { radius: 6, color: '#fff', weight: 2, fillColor: '#1E88E5', fillOpacity: 1 }).bindTooltip('You').addTo(fg);
+      if (fit && b.length) map.fitBounds(L.latLngBounds(me ? b.concat([me]) : b), { padding: [24, 24], maxZoom: 12 });
+    }
+  }
+  async function pick(vid, scroll) {
+    sel = vid; draw(false);
+    const it = items.find(x => x.vid === vid); if (!it) return;
+    if (scroll) { const el = document.getElementById('v_' + vid); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    const cs = await courses(it); if (!cs.length || !map) return;
+    if (line) map.removeLayer(line);
+    line = L.featureGroup().addTo(map); const all = [];
+    cs.forEach(c => { const p = pts(c); p.forEach(q => all.push(q));
+      L.polyline(p, { color: '#ff2fd0', weight: 5, opacity: .95 }).bindTooltip(String(c.name || 'Course'), { permanent: cs.length > 1, direction: 'right' }).addTo(line);
+      L.circleMarker(p[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1 }).bindTooltip('Start').addTo(line);
+      L.circleMarker(p[p.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#e74c3c', fillOpacity: 1 }).bindTooltip('Finish').addTo(line); });
+    map.fitBounds(L.latLngBounds(all), { padding: [30, 30], maxZoom: 16 });
+    document.getElementById('vMap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  listEl.addEventListener('click', e => { if (e.target.closest('a')) return; const r = e.target.closest('.vrow[data-v]'); if (r) pick(r.dataset.v, false); });
+  chipsEl.addEventListener('click', e => { const c = e.target.closest('.chip[data-a]'); if (c) { area = c.dataset.a; draw(true); } });
+  qEl.addEventListener('input', () => draw(false));
+  document.getElementById('nearBtn').addEventListener('click', () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(p => { me = [p.coords.latitude, p.coords.longitude]; area = 'all'; draw(true); }, () => {}, { timeout: 10000 });
   });
-  box.innerHTML=h;
-  box.querySelectorAll('[data-map]').forEach(b=>{b.onclick=()=>openMap(+b.dataset.map);});
-  box.querySelectorAll('.thumb[data-i]').forEach(t=>{t.onclick=()=>openMap(+t.dataset.i);});
-  const thumbs=box.querySelectorAll('.thumb[data-i]');
-  if('IntersectionObserver' in window){
-    thumbObs=new IntersectionObserver(ents=>{ents.forEach(en=>{if(en.isIntersecting){thumbObs.unobserve(en.target);makeThumb(en.target);}});},{rootMargin:'200px'});
-    thumbs.forEach(t=>thumbObs.observe(t));
-  }else thumbs.forEach(makeThumb);
-}
-
-/* Bounds of what a card shows: the course line, or the lines when a file
-   carries lanes and hazards only. */
-function fitTo(map,it,line,pad){
-  let b=line?line.getBounds():null;
-  if(!b&&it.lines&&it.lines.length){const pts=it.lines.flatMap(lnPts);if(pts.length)b=L.latLngBounds(pts);}
-  if(b&&b.isValid())map.fitBounds(b,{padding:[pad,pad],maxZoom:17});
-}
-function makeThumb(el){
-  const it=ITEMS[+el.dataset.i];if(!it||it.bad||typeof L==='undefined')return;
-  const map=L.map(el,{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false,tap:false});
-  L.tileLayer(TILE_URL,{maxZoom:18}).addTo(map);
-  drawLines(map,it.lines,false);
-  const line=it.sec?drawSector(map,it.sec,3):null;
-  fitTo(map,it,line,22);
-  thumbMaps.push(map);
-}
-
-function openMap(i){
-  const it=ITEMS[i];if(!it||it.bad||typeof L==='undefined')return;
-  closeMap();
-  document.getElementById('mmTitle').textContent=it.linesOnly?(it.area+lnCount(it.lines)):(it.name+' · '+fmtDist(it.distance)+lnCount(it.lines));
-  const dl=document.getElementById('mmDl');dl.href=it.file;
-  document.getElementById('mapModal').classList.add('open');
-  document.body.style.overflow='hidden';
-  modalMap=L.map('mmMap',{zoomControl:true,attributionControl:true});
-  modalMap.attributionControl.setPrefix('');
-  L.tileLayer(TILE_URL,{maxZoom:19,attribution:'Esri'}).addTo(modalMap);
-  drawLines(modalMap,it.lines,true);
-  const line=it.sec?drawSector(modalMap,it.sec,4):null;
-  if(line)line.bindTooltip(it.name);
-  fitTo(modalMap,it,line,40);
-  setTimeout(()=>{try{modalMap.invalidateSize();fitTo(modalMap,it,line,40);}catch(e){}},80);
-}
-function closeMap(){
-  if(modalMap){try{modalMap.remove();}catch(e){}modalMap=null;}
-  document.getElementById('mapModal').classList.remove('open');
-  document.body.style.overflow='';
-}
-document.getElementById('mmClose').onclick=closeMap;
-document.getElementById('mapModal').onclick=e=>{if(e.target.id==='mapModal')closeMap();};
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMap();});
-document.getElementById('secSearch').addEventListener('input',e=>{QUERY=e.target.value;render();});
-
-loadAll();
+  draw(true);
+  if (want && items.some(x => x.vid === want)) pick(want, true);
+})();
 </script>
 
 </body>
