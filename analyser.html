@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_79">
+<meta name="br-build" content="Analyser_261207_80">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -7091,14 +7091,19 @@ function renderStartSectors(){
   box.style.display='';
   const pro=isPro();
   const list=pro?SECTORS_DB.filter(x=>!x.deleted).sort((a,b)=>String(a.name).localeCompare(String(b.name))):[];
-  let h='<div class="sz-lhd" style="margin-bottom:8px;">Sectors</div>';
-  h+=crsCardHtml();
+  /* 7 Dec: the world map card is built once and kept - rebuilding it on every sector
+     save reloaded its satellite picture, so it flickered. Only the list below is redrawn. */
+  let h='';
   if(pro)h+='<div class="sz-lhd" style="margin:16px 0 8px;">My sectors<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><button class="hbtn" id="sz-sec-import" style="font-size:10px;">Import</button><button class="hbtn" id="sz-sec-draw" style="font-size:10px;">\u270E Create own sector</button>'+(!list.length?'':(()=>{const fl=scanFilesCached();const u=fl?list.reduce((n,x)=>n+(secUnscanned(x,fl)||0),0):null;const off=u===0;return '<button class="hbtn" id="sz-sec-scan" '+(off?'disabled ':'')+'style="font-size:10px;'+(off?'opacity:.4;cursor:default;':'')+'" title="'+(off?'Every sector has been checked against all your Drive sessions':'Look through your Drive sessions for new times and PBs on all your sectors')+'">'+(off?'All scanned \u2713':'\u27f3 Scan all for new PBs')+'</button>';})())+'</span></div>';
   if(!pro)h+='<div class="sz-loading">Sectors and BoatRun sectors are part of Pro: automatic timing, live PB racing and sector history.</div>';
   else if(!list.length)h+='<div class="sz-loading">No sectors yet. Browse BoatRun sectors above and ADD TO MY SECTORS, or tap \u270E Create own sector to draw your own on the map.</div>';
   else h+='<div class="sz-panelist" style="max-height:420px;overflow-y:auto;">'+list.map(secTileHtml).join('')+'</div>';
-  try{_crsMini&&_crsMini.remove();}catch(e){}_crsMini=null;
-  box.innerHTML=h;
+  const rest=document.getElementById('sz-sec-rest');
+  if(rest&&box.contains(rest)&&document.getElementById('sz-crs-card')&&_crsMini&&box.contains(_crsMini.getContainer()))rest.innerHTML=h;
+  else{
+    try{_crsMini&&_crsMini.remove();}catch(e){}_crsMini=null;
+    box.innerHTML='<div class="sz-lhd" style="margin-bottom:8px;">Sectors</div>'+crsCardHtml()+'<div id="sz-sec-rest">'+h+'</div>';
+  }
   if(pro){
     document.getElementById('sz-sec-draw').onclick=()=>window.drawSector();
     document.getElementById('sz-sec-import').onclick=()=>window.importSectorsFile(renderStartSectors);
