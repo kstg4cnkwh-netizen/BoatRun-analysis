@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_77">
+<meta name="br-build" content="Analyser_261207_78">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4224,7 +4224,25 @@ function sectorProject(ref,x,y,hintD){
   }
   return best||{lat:Infinity,d:hintD,cost:Infinity};
 }
-function scanTraceForSector(sec,trace,diag){
+/* 7 Dec: STANDING START, timed the way the phone does it: sitting still (under 1 m/s)
+   anywhere from 100 m behind to 50 m past the start line, then timed from the first
+   stroke after that (or the last still GPS fix when there are no strokes). Without this
+   a boat that paddled over the line and sat there had the wait counted in its time. */
+function sectorStandStart(pts,i,g,tCross,tFin,strokes){
+  const along=p=>(p.x-g.x)*g.ux+(p.y-g.y)*g.uy;
+  let k=i;while(k>1&&pts[k-1].t>tCross-120000)k--;
+  let still=null;
+  for(let m=Math.max(1,k);m<pts.length&&pts[m].t<tFin;m++){
+    const a=pts[m-1],b=pts[m],dt=(b.t-a.t)/1000;if(!(dt>0))continue;
+    const al=along(b);if(al>60)break;
+    if(Math.hypot(b.x-a.x,b.y-a.y)/dt<1.0&&al>=-100&&al<=50)still=b.t;
+  }
+  if(still==null)return null;
+  let t0=still;
+  if(strokes&&strokes.length){const s=strokes.find(x=>{const t=x&&(x.ms!=null?x.ms:x.t);return t>still&&t<still+10000;});if(s)t0=s.ms!=null?s.ms:s.t;}
+  return t0<tFin-30000?t0:null;
+}
+function scanTraceForSector(sec,trace,diag,strokes){
   const out=[];
   if(!sec||!sec.ref||sec.ref.length<2||!trace||trace.length<2)return out;
   const o=sec.origin, ref=sec.ref, L=sec.distance, pts=[];
@@ -4255,9 +4273,15 @@ function scanTraceForSector(sec,trace,diag){
       if(ts-tr[tr.length-1][0]>=1)tr.push([ts,Math.round(maxD*10)/10]);
     }
     if(ok&&fin){
+      const ss=sectorStandStart(pts,i,sg,cs0.t,fin.t,strokes);
+      if(ss!=null&&Math.abs(ss-cs.t)>500){
+        cs.t=ss;tr.length=1;let h2=0,m2=0;
+        for(const p of pts){if(p.t<=ss)continue;if(p.t>=fin.t)break;const pr=sectorProject(ref,p.x,p.y,h2);if(pr.lat>SECTOR_CORRIDOR_M)continue;h2=pr.d;if(pr.d>m2)m2=pr.d;
+          const ts=Math.round((p.t-ss)/100)/10;if(ts-tr[tr.length-1][0]>=1)tr.push([ts,Math.round(Math.min(m2,L)*10)/10]);}
+      }
       const timeMs=fin.t-cs.t;
       tr.push([Math.round(timeMs/100)/10,L]);
-      out.push({startT:cs.t,endT:fin.t,timeMs,trace:tr});
+      out.push({startT:cs.t,endT:fin.t,timeMs,trace:tr,standing:ss!=null&&cs.t===ss?1:undefined});
       i=j+1;
     }else{if(diag)diag.reason=why;i++;}
   }
@@ -4298,11 +4322,19 @@ function updateSectorsFromData(d,label,fileId,onlyId){
   let changed=false;
   SECTORS_DB.forEach(sec=>{
     if(sec.deleted||(onlyId&&sec.id!==onlyId))return;
-    scanTraceForSector(sec,d.gpsTrace).forEach(h=>{
+    scanTraceForSector(sec,d.gpsTrace,null,d.strokes).forEach(h=>{
       const key=(fileId||label||'local')+'|'+Math.round(h.startT);
       const r={key,fileId:fileId||null,label:label||'',date:dateISO,startT:h.startT,endT:h.endT,timeMs:h.timeMs,rate:sectorAvgRate(d.strokes,h.startT,h.endT)};
       sec.results=sec.results||[];
-      if(!sec.results.some(x=>x.key===key||secResSame(x,r))){sec.results.push(r);changed=true;}
+      /* 7 Dec: the same row found before with the old start (line crossing) - same session and finish: replace it */
+      const oi=fileId?sec.results.findIndex(x=>x&&x.fileId===fileId&&x.key!==key&&x.endT>1e12&&Math.abs(x.endT-h.endT)<3000&&Math.abs(x.timeMs-h.timeMs)>250):-1;
+      if(oi>=0){const old=sec.results[oi];sec.results[oi]=r;changed=true;
+        if(sec.best&&(sec.best.key===old.key||(sec.best.fileId===fileId&&Math.abs((sec.best.endT||0)-h.endT)<3000))){
+          const f=sec.results.filter(x=>x&&x.timeMs>0).sort((a,b)=>a.timeMs-b.timeMs)[0];
+          sec.best=f===r?{...r,trace:h.trace}:(f?{...f}:null);
+        }
+      }
+      else if(!sec.results.some(x=>x.key===key||secResSame(x,r))){sec.results.push(r);changed=true;}
       if(!sec.best||h.timeMs<sec.best.timeMs){sec.best={...r,trace:h.trace};changed=true;}
     });
   });
@@ -4367,7 +4399,7 @@ function renderSectors(){
   const rows=[];
   SECTORS_DB.forEach(s=>{
     if(s.deleted)return;
-    const hits=scanTraceForSector(s,GPSTRACE);
+    const hits=scanTraceForSector(s,GPSTRACE,null,ST);
     if(!hits.length)return;
     drawSectorOnMap(s);
     hits.forEach(h=>rows.push({s,h,rate:sectorAvgRate(ST,h.startT,h.endT)}));
@@ -5035,8 +5067,8 @@ async function secSetTargetRowA(id,r){
   try{
     if(r.fileId&&AnalyserDrive.isSignedIn()){
       const raw=await AnalyserDrive.fetchSession(r.fileId);
-      const g=(sessionToAnalyserFmt(raw).gpsTrace)||[];
-      const hit=scanTraceForSector(sec,g).find(x=>Math.abs(x.startT-at)<3000);
+      const cv=sessionToAnalyserFmt(raw),g=cv.gpsTrace||[];
+      const hit=scanTraceForSector(sec,g,null,cv.strokes).find(x=>Math.abs(x.startT-at)<3000||(r.endT>1e12&&Math.abs(x.endT-r.endT)<3000));
       let tr=hit&&hit.trace;
       if(tr&&tr.length>1){
         if(tr.length>300){const k=Math.ceil(tr.length/300);tr=tr.filter((p,i)=>i%k===0||i===tr.length-1);}
@@ -7296,8 +7328,8 @@ async function _secCmpLoad(){
     }
     if(!_secCmp)return;
     if(!d)continue;
-    const hits=scanTraceForSector(sec,d.gpsTrace);
-    const h=hits.find(x=>Math.abs(x.startT-r.startT)<3000)||hits[0];
+    const hits=scanTraceForSector(sec,d.gpsTrace,null,d.strokes);
+    const h=hits.find(x=>Math.abs(x.startT-r.startT)<3000)||hits.find(x=>r.endT>1e12&&Math.abs(x.endT-r.endT)<3000)||hits[0];
     if(!h)continue;
     const tr=_secCmpTrim(d.gpsTrace,h.startT,h.endT);
     if(tr.length<2)continue;
