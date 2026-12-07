@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_68">
+<meta name="br-build" content="Analyser_261207_69">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8553,9 +8553,10 @@ function importOwnSessionsPick() {
 /* 6 Dec: IMPORT HISTORY - old rows from a Garmin Connect or Strava data export
    (the zip they email you), or any FIT / GPX / TCX files, become normal sessions
    in your Drive: they show in the app's Log, count for sector PBs, Head to Head
-   and training load. Only on-water rows with a GPS track are taken. A row that
+   and training load. On-water rows need a GPS track. A row that
    overlaps a session you already have (recorded on BoatRun at the same time)
-   is skipped. Big zips are read in slices, never loaded whole. */
+   is skipped. Big zips are read in slices, never loaded whole.
+   7 Dec: indoor rows (FIT indoor rowing, GPX indoor) come in too, as erg sessions. */
 async function histInflate(blob, method) {
   if (method === 0) return blob;
   if (method !== 8) throw new Error('unsupported zip');
@@ -8644,7 +8645,7 @@ function histFit(buf) {
       const v = {}; let q = p; for (const f of d.fl) { v[f[0]] = histFitVal(dv, q, f[1], f[2], d.le); q += f[1]; } p += d.sz;
       if (v[253] != null) lastTs = v[253];
       else if (off != null && lastTs) { let ts = lastTs - (lastTs % 32) + off; if (off < lastTs % 32) ts += 32; v[253] = ts; lastTs = ts; }
-      if (d.gn === 20) recs.push({ t: T(v[253]), lat: v[0] != null ? v[0] * 180 / 2147483648 : NaN, lon: v[1] != null ? v[1] * 180 / 2147483648 : NaN, hr: v[3], rate: v[4] != null ? v[4] : NaN, dist: v[5] != null ? v[5] / 100 : NaN, spd: v[73] != null ? v[73] / 1000 : (v[6] != null ? v[6] / 1000 : NaN) });
+      if (d.gn === 20) recs.push({ t: T(v[253]), lat: v[0] != null ? v[0] * 180 / 2147483648 : NaN, lon: v[1] != null ? v[1] * 180 / 2147483648 : NaN, hr: v[3], rate: v[4] != null ? v[4] : NaN, dist: v[5] != null ? v[5] / 100 : NaN, spd: v[73] != null ? v[73] / 1000 : (v[6] != null ? v[6] / 1000 : NaN), pw: v[7] != null && v[7] < 65535 ? v[7] : NaN });   /* 7 Dec: power, for erg rows */
       else if (d.gn === 19) { if (v[2] != null && v[7] != null) laps.push({ start: T(v[2]), time: v[7] / 1000, dist: v[9] != null ? v[9] / 100 : NaN, rest: v[23] === 1 }); }
       else if (d.gn === 18 || d.gn === 12) { if (v[5] != null && d.gn === 18) { sport = v[5]; sub = v[6]; } else if (d.gn === 12 && v[0] != null && sport == null) { sport = v[0]; sub = v[1]; } }
       else if (d.gn === 0) { if (v[1] != null && maker == null) maker = v[1]; }
@@ -8665,7 +8666,7 @@ function histXml(text) {
   }
   const act = one(doc, 'Activity'), sp = String(act && act.getAttribute('Sport') || '').toLowerCase();
   return { row: /row/.test(sp) ? 'water' : null,
-    recs: [...all(doc, 'Trackpoint')].map(tp => ({ t: Date.parse(txt(tp, 'Time')), lat: num(tp, 'LatitudeDegrees'), lon: num(tp, 'LongitudeDegrees'), hr: num(one(tp, 'HeartRateBpm'), 'Value'), rate: num(tp, 'Cadence'), dist: num(tp, 'DistanceMeters'), spd: num(tp, 'Speed') })),
+    recs: [...all(doc, 'Trackpoint')].map(tp => ({ t: Date.parse(txt(tp, 'Time')), lat: num(tp, 'LatitudeDegrees'), lon: num(tp, 'LongitudeDegrees'), hr: num(one(tp, 'HeartRateBpm'), 'Value'), rate: num(tp, 'Cadence'), dist: num(tp, 'DistanceMeters'), spd: num(tp, 'Speed'), pw: num(tp, 'Watts') })),
     laps: [...all(doc, 'Lap')].map(l => ({ start: Date.parse(l.getAttribute('StartTime') || ''), time: num(l, 'TotalTimeSeconds'), dist: num(l, 'DistanceMeters'), rest: txt(l, 'Intensity') === 'Resting' })) };
 }
 function histHav(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
@@ -8708,6 +8709,55 @@ function histToSession(recs, laps0, src) {
   try { const mp = movingPaceOf(paceTrace, paceTimes); if (mp > 0) s.avgMovingPace = mp; } catch (e) {}
   return s;
 }
+/* 7 Dec: an indoor row (Garmin indoor rowing, from a PM5 or the watch) -> a BoatRun erg session.
+   No GPS: distance, pace and power come from the file. Laps marked rest split it into
+   intervals the same way the PM5 does; laps without rest are kept as splits. */
+function histErgSession(recs, laps0, src) {
+  recs = recs.filter(r => r && isFinite(r.t) && r.t > 9e11).sort((a, b) => a.t - b.t);
+  if (recs.length < 30) return null;
+  const start = recs[0].t, end = recs[recs.length - 1].t, dur = Math.round((end - start) / 1000);
+  if (dur < 60) return null;
+  /* distance along the row; fill gaps forward so it never goes back */
+  let last = 0; recs.forEach(r => { if (isFinite(r.dist) && r.dist >= last) last = r.dist; r._d = last; });
+  const lp = (laps0 || []).filter(l => isFinite(l.start) && l.time > 0).sort((a, b) => a.start - b.start);
+  let lapD = 0; lp.forEach(l => { if (!l.rest && l.dist > 0) lapD += l.dist; });
+  if (last < 100 && lapD < 100) return null;
+  const di = t => { let lo = 0, hi = recs.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (recs[m].t <= t) lo = m; else hi = m - 1; } return recs[lo]; };
+  const inRest = t => lp.some(l => l.rest && t >= l.start && t < l.start + l.time * 1000);
+  /* speed: the file's own, else from distance over +-5 s */
+  let a = 0, b = 0; recs.forEach(r => { while (recs[a].t < r.t - 5000) a++; while (b < recs.length - 1 && recs[b + 1].t <= r.t + 5000) b++; const dt = (recs[b].t - recs[a].t) / 1000; const v = dt > 0 ? (recs[b]._d - recs[a]._d) / dt : 0; r._v = r.spd > 0.3 && r.spd < 10 ? r.spd : v; });
+  const strokes = []; let ph = 0;
+  for (let i = 0; i < recs.length - 1; i++) {
+    const rt = recs[i].rate, dt = (recs[i + 1].t - recs[i].t) / 1000;
+    if (!(rt >= 8 && rt <= 70) || !(dt > 0) || dt > 15) { ph = 0; continue; }
+    ph += rt / 60 * dt;
+    while (ph >= 1) { ph -= 1; const t = Math.round(recs[i + 1].t - ph * 60 / rt * 1000), q = di(t), v = q._v;
+      strokes.push({ t, src: 'garmin', rest: inRest(t), rate: Math.round(rt * 10) / 10, pace: v > 0.5 ? Math.round(5000 / v) / 10 : null, dist: Math.round(q._d), elapsed: Math.round((t - start) / 100) / 10,
+        dps: v > 0.5 ? Math.round(v * 60 / rt * 100) / 100 : null, powerW: isFinite(q.pw) && q.pw > 0 ? Math.round(q.pw) : null, hr: q.hr > 30 && q.hr < 230 ? Math.round(q.hr) : null, forceCurve: null }); }
+  }
+  /* intervals: a work lap and the rest after it make one row, as the PM5 logs them */
+  const intervals = []; let row = null;
+  const lapRate = l => { const r = strokes.filter(x => x.t >= l.start && x.t < l.start + l.time * 1000).map(x => x.rate); return r.length ? Math.round(r.reduce((x, y) => x + y, 0) / r.length) : null; };
+  const lapPow = l => { const r = recs.filter(x => x.t >= l.start && x.t < l.start + l.time * 1000 && x.pw > 0).map(x => x.pw); return r.length ? Math.round(r.reduce((x, y) => x + y, 0) / r.length) : null; };
+  if (lp.length > 1) for (const l of lp) {
+    const d = l.dist > 0 ? l.dist : Math.max(0, di(l.start + l.time * 1000)._d - di(l.start)._d);
+    if (l.rest) { if (row) { row.restTime = Math.round(((row.restTime || 0) + l.time) * 10) / 10; row.restDist = Math.round((row.restDist || 0) + d); } continue; }
+    row = { n: intervals.length + 1, type: null, time: Math.round(l.time * 10) / 10, dist: Math.round(d), restTime: 0, restDist: 0, rate: lapRate(l), pace: d > 5 ? Math.round(l.time / d * 5000) / 10 : null, power: lapPow(l), calories: null, hrWork: null, hrRest: null, dragFactor: null };
+    intervals.push(row);
+  }
+  const hasRest = intervals.some(r => r.restTime > 0);
+  let wT = 0, wD = 0, rT = 0, rD = 0; intervals.forEach(r => { wT += r.time; wD += r.dist; rT += r.restTime; rD += r.restDist; });
+  if (!intervals.length || !hasRest) { wT = dur; wD = Math.max(last, lapD); }
+  const work = strokes.filter(x => !x.rest), rates = work.map(x => x.rate), dpss = work.map(x => x.dps).filter(x => x > 0), pws = recs.filter(x => x.pw > 0 && !inRest(x.t)).map(x => x.pw);
+  const avg = v => v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0;
+  return { id: String(start), startTime: start, endTime: end, duration: dur, distance: Math.round(wD), strokeCount: strokes.length,
+    avgPace: wD > 0 ? Math.round(wT / wD * 5000) / 10 : 0, avgRate: Math.round(avg(rates) * 10) / 10, maxRate: rates.length ? Math.max(...rates) : 0, avgDPS: Math.round(avg(dpss) * 100) / 100,
+    sessionMode: 'erg', name: src + ' erg', strokes, laps: [], workoutLapMetrics: null,
+    erg: { source: 'garmin', hasIntervals: hasRest, splitCount: intervals.length, workTime: Math.round(wT * 10) / 10, workDistance: Math.round(wD), restTime: Math.round(rT * 10) / 10, restDistance: Math.round(rD),
+      avgPower: pws.length ? Math.round(avg(pws)) : null, strokeCount: strokes.length, curvesSaved: 0, device: src, intervals },
+    hrTrace: recs.filter(r => r.hr > 30 && r.hr < 230).map(r => ({ t: r.t, hr: Math.round(r.hr) })),
+    coachSeen: false, noStrava: true, noC2: true, imported: { at: Date.now(), from: src }, appBuild: 'Import ' + ((document.querySelector('meta[name="br-build"]') || {}).content || '') };
+}
 function importHistoryPick() {
   if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
   const inp = document.createElement('input');
@@ -8722,29 +8772,31 @@ function importHistoryPick() {
     /* what you already have: start and length of every session, from its file name */
     const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
     const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
-    const found = []; let seen = 0, notRow = 0, indoor = 0, dup = 0, bad = 0;
+    const found = []; let seen = 0, notRow = 0, indoor = 0, dup = 0, bad = 0, nErg = 0;
     toast('Reading files…', 60000);
     for (const f of files) {
       try {
         await histWalk(f.name, f, async (name, blob) => {
           seen++; if (seen % 25 === 0) toast('Reading files… ' + seen + ' checked, ' + found.length + ' rows found', 60000);
-          let r = null, src = 'Imported';
+          let r = null, src = 'Imported', ergRow = false;
           try {
-            if (/\.fit$/i.test(name)) { const x = histFit(await blob.arrayBuffer()); if (x.sport !== 15) { notRow++; return; } if (x.sub === 14) { indoor++; return; } r = { recs: x.recs, laps: x.laps }; src = ({ 1: 'Garmin', 23: 'Suunto', 32: 'Wahoo', 123: 'Polar', 294: 'COROS' })[x.maker] || 'Imported'; }
-            else { const x = histXml(await blob.text()); if (!x) { bad++; return; } if (x.row !== 'water') { if (x.row === 'indoor') indoor++; else notRow++; return; } r = x; src = /strava/i.test(name) ? 'Strava' : 'Imported'; }
+            if (/\.fit$/i.test(name)) { const x = histFit(await blob.arrayBuffer()); if (x.sport !== 15) { notRow++; return; } ergRow = x.sub === 14; r = { recs: x.recs, laps: x.laps }; src = ({ 1: 'Garmin', 23: 'Suunto', 32: 'Wahoo', 123: 'Polar', 294: 'COROS' })[x.maker] || 'Imported'; }
+            else { const x = histXml(await blob.text()); if (!x) { bad++; return; } if (x.row !== 'water' && x.row !== 'indoor') { notRow++; return; } ergRow = x.row === 'indoor'; r = x; src = /strava/i.test(name) ? 'Strava' : 'Imported'; }
           } catch (e) { bad++; return; }
-          const s = histToSession(r.recs, r.laps, src);
+          const s = ergRow ? histErgSession(r.recs, r.laps || [], src) : histToSession(r.recs, r.laps, src);   /* 7 Dec: indoor rows as erg sessions */
           if (!s) { indoor++; return; }
+          if (ergRow) nErg++;
           if (overlaps(s.startTime, s.endTime)) { dup++; return; }
           spans.push([s.startTime, s.endTime]); found.push(s);
         });
       } catch (e) { toast(f.name + ': ' + e.message, 6000); }
     }
-    if (!found.length) { toast('No new on-water rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
+    if (!found.length) { toast('No new rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
     found.sort((a, b) => a.startTime - b.startTime);
     const d0 = new Date(found[0].startTime).toLocaleDateString(), d1 = new Date(found[found.length - 1].startTime).toLocaleDateString();
-    if (!confirm('Found ' + found.length + ' on-water row' + (found.length === 1 ? '' : 's') + ' (' + d0 + ' to ' + d1 + ').'
-      + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + (indoor ? '\n' + indoor + ' indoor or without GPS - skipped.' : '') + (notRow ? '\n' + notRow + ' other sports - skipped.' : '')
+    const nW = found.length - nErg;
+    if (!confirm('Found ' + [nW ? nW + ' on-water row' + (nW === 1 ? '' : 's') : '', nErg ? nErg + ' erg row' + (nErg === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' (' + d0 + ' to ' + d1 + ').'
+      + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + (indoor ? '\n' + indoor + ' too short, or on the water without GPS - skipped.' : '') + (notRow ? '\n' + notRow + ' other sports - skipped.' : '')
       + '\n\nAdd them to your sessions? They show in the app, count for sector PBs and Head to Head, and in your training load.')) return;
     let ok = 0, fail = 0, lastErr = '';
     for (const s of found) {
@@ -8759,8 +8811,8 @@ function importHistoryPick() {
         const { id } = await r.json(); ok++;
         try {
           const d = sessionToAnalyserFmt(JSON.parse(JSON.stringify(s)));
-          updateRecords(recordsTrace(d), s.name, d.sum && d.sum.start_time, id, 'water', recBoatLbl(d.sum));
-          updateSectorsFromData(d, s.name, id);
+          updateRecords(recordsTrace(d), s.name, d.sum && d.sum.start_time, id, s.sessionMode === 'erg' ? 'erg' : 'water', recBoatLbl(d.sum));
+          if (s.sessionMode !== 'erg') updateSectorsFromData(d, s.name, id);
         } catch (e) {}
       } catch (e) { if (driveAuthExpired(e)) return; fail++; lastErr = e.message; }
     }
@@ -13897,7 +13949,7 @@ async function showStartup(){
       </div></div>
       <div class="sz-actgrp"><div class="sz-actlbl">More</div><div class="sz-actbtns brpill-row">
         <button class="dzbtn dzbtn-sec" id="sz-import" title="Add a session JSON someone else recorded for you to your own sessions"><img src="icons/Import.svg"><span>Import to my sessions</span></button>
-        <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows from a Garmin Connect or Strava data export (zip), or FIT, GPX and TCX files"><img src="icons/Import.svg"><span>Import history</span></button>
+        <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows, on the water and indoor, from a Garmin Connect or Strava data export (zip), or FIT, GPX and TCX files"><img src="icons/Import.svg"><span>Import history</span></button>
         <button class="dzbtn dzbtn-sec" id="sz-demo"><span>Demo session</span></button>
       </div></div>
     </div>
