@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_70">
+<meta name="br-build" content="Analyser_261207_71">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -5976,60 +5976,10 @@ window.navImportFile=function(){
 };
 
 
-/* ── COURSES FROM BOATRUN.AU (19 Nov) ────────────────────────────────────
-   The same ready-made courses as the app's SECTORS > COURSES: boatrun.au/
-   courses.json lists course files (normal BoatRun sector files, which may
-   also carry "lines" - the lanes, dividers and hazards for that water).
-   DOWNLOAD adds a course to your sectors (and its area's lines); ADD adds an
-   area's lines to your Navigation. Both sync to the phone through Drive. */
-const CRS_BASE='https://boatrun.au/',CRS_INDEX=CRS_BASE+'courses.json',CRS_CACHE='br_courses_cache';
-let _crsA=(()=>{try{const v=JSON.parse(localStorage.getItem(CRS_CACHE)||'null');return v&&Array.isArray(v.items)?v:{items:[],lines:[]};}catch(e){return {items:[],lines:[]};}})();
-let _crsABusy=false,_crsAErr='',_crsAArea='all',_crsAMap=null,_crsAFg=null;
-function crsAValid(x){return !!(x&&x.id&&x.origin&&isFinite(+x.origin.lat)&&isFinite(+x.origin.lon)&&Array.isArray(x.ref)&&x.ref.length>=2&&+x.distance>0);}
-async function crsAJson(url){const r=await fetch(url+(url.indexOf('?')<0?'?':'&')+'t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}
-async function crsALoad(){
-  if(_crsABusy)return;_crsABusy=true;_crsAErr='';crsADraw();
-  try{
-    const idx=await crsAJson(CRS_INDEX);
-    const list=Array.isArray(idx)?idx:(idx&&Array.isArray(idx.courses)?idx.courses:[]);
-    const got=await Promise.all(list.map(async e=>{
-      if(!e||!e.file)return {s:[],l:[]};
-      try{
-        const d=await crsAJson(new URL(e.file,CRS_BASE).href),area=String(e.area||'Other'),file=String(e.file);
-        const s=(d&&d.type==='boatrun-sectors'&&Array.isArray(d.sectors))?d.sectors.filter(crsAValid).map(x=>({sec:x,area,note:String(e.note||''),file})):[];
-        const l=(d&&Array.isArray(d.lines))?d.lines.filter(r=>navCleanPts(r).length>=navMinPts(r)).map(r=>({line:r,area,file})):[];
-        return {s,l};
-      }catch(err){return {s:[],l:[]};}
-    }));
-    _crsA={items:got.flatMap(g=>g.s),lines:got.flatMap(g=>g.l),t:Date.now()};
-    try{localStorage.setItem(CRS_CACHE,JSON.stringify(_crsA));}catch(e){}
-  }catch(e){_crsAErr='Could not reach boatrun.au';}
-  _crsABusy=false;crsADraw();try{crsMiniDraw();}catch(e){}
-}
-function crsASaved(x){return SECTORS_DB.some(l=>l&&!l.deleted&&(l.id===x.id||l.id==='venue_'+String(x.id).replace(/[^A-Za-z0-9_-]/g,'_')||(String(l.name)===String(x.name)&&Math.abs((+l.distance||0)-(+x.distance||0))<5)));}
-function crsALineKey(r){const p=navCleanPts(r)[0]||[0,0];return navMode(r)+'|'+String(r.name||'Line').slice(0,60)+'|'+(+p[0]).toFixed(5)+','+(+p[1]).toFixed(5);}
-function crsAHasLine(r){const k=crsALineKey(r);return NAV_LINES.some(l=>!l.deleted&&crsALineKey(l)===k);}
-function crsAAddLines(pick,quiet){
-  if(!isPro()){showPlanModal('Navigation is a Pro feature.');return 0;}
-  let added=0;
-  (_crsA.lines||[]).filter(pick).forEach(c=>{if(crsAHasLine(c.line))return;NAV_LINES.push(navClean({...c.line,id:navNewId(),upd:Date.now()}));added++;});
-  if(added)navChanged();
-  if(!quiet||added)toast(added?('Added '+added+' lane'+(added===1?'':'s')+' / hazard'+(added===1?'':'s')+' to Navigation'):'Already in your Navigation',3500);
-  crsADraw();return added;
-}
-function crsADownload(i){
-  const it=(_crsA.items||[])[i];if(!it)return;
-  if(!isPro()){showPlanModal('Sectors are a Pro feature.');return;}
-  const x=it.sec;
-  if(crsASaved(x)){toast('Already in your sectors');return;}
-  const cur=SECTORS_DB.find(s=>s.id===x.id),id=cur?('sec_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)):x.id;
-  SECTORS_DB.push({id,name:String(x.name||'Course').slice(0,60),created:new Date().toISOString(),origin:x.origin,finish:x.finish||null,bearing:x.bearing,distance:x.distance,corridor:x.corridor||SECTOR_CORRIDOR_M,ref:x.ref,best:null,results:[],rev:Date.now()});
-  saveSectors();try{if(SESSIONS.length)renderSectors();}catch(e){}try{renderStartSectors();}catch(e){}
-  toast('Added to your sectors · '+(x.name||'Course'),4000);
-  if(AnalyserDrive.isSignedIn())setTimeout(()=>{if(confirm('Scan all Drive sessions for "'+(x.name||'Course')+'"?'))runSectorScan(id);},300);
-  if(it.file&&(_crsA.lines||[]).some(c=>c.file===it.file))crsAAddLines(c=>c.file===it.file,true);
-  crsADraw();
-}
+/* 7 Dec: the old website courses (boatrun.au/courses.json and its sector files) are gone -
+   courses are venues in the BoatRun database (the VENUES screen below). */
+try{localStorage.removeItem('br_courses_cache');}catch(e){}
+let _crsAMap=null,_crsAFg=null;
 function crsAPts(x){return x.ref.map(p=>sectorLatLon(p[0],p[1],x.origin));}
 /* ── VENUES screen (2 Dec, v2) ──────────────────────────────────────────
    Venues list (from /venueNames) -> tap a venue -> its courses (MAP / ADD).
@@ -6222,20 +6172,18 @@ function vadmCourseSources(v){
   const have=v.c.map(c=>vnCourse(v,c.cid)).filter(Boolean),same=s=>have.some(x=>clubSecSame(x,s));
   const out=[];
   SECTORS_DB.forEach(s=>{if(!s||s.deleted||s.venue||!s.origin||!Array.isArray(s.ref)||s.ref.length<2)return;const p=vadmStartOf(s);if(!p||vadmKm(o,p)>25||same(s))return;out.push({k:'s:'+s.id,label:s.name+' · '+Math.round(+s.distance||0)+' m'+(s.club?' · club sector':' · my sector'),s,kind:s.club?'club':'mine'});});
-  (_crsA.items||[]).forEach(it=>{const s=it.sec,p=vadmStartOf(s),cid=vadmCourseId(s);if(!p||vadmKm(o,p)>25||same(s)||v.c.some(c=>c.cid===cid))return;out.push({k:'f:'+cid,label:s.name+' · '+Math.round(+s.distance||0)+' m · old courses file',s,kind:'file',cid});});
-  /* 3 Dec: lanes (yours, your clubs', the old file's) - start = first point, finish = last */
-  const lanes=navLive().map(l=>({l,from:'my lane'})).concat(...navClubsLive().filter(c=>!c.gone).map(c=>navClubLines(c).map(l=>({l,from:c.name+' lane'})))).concat((_crsA.lines||[]).map(z=>({l:z.line,from:'old file lane'})));
+  /* 3 Dec: lanes (yours and your clubs') - start = first point, finish = last */
+  const lanes=navLive().map(l=>({l,from:'my lane'})).concat(...navClubsLive().filter(c=>!c.gone).map(c=>navClubLines(c).map(l=>({l,from:c.name+' lane'}))));
   lanes.forEach(({l,from},i)=>{if(navMode(l)==='hazard')return;const p=navCleanPts(l);if(p.length<2||vadmKm(o,p[0])>25)return;let s=null;try{const tr=_secDrawTrace(p);s=buildSectorFromTrace(tr,0,tr.length-1,String(l.name||'Lane'));}catch(e){}if(!s||same(s))return;out.push({k:'l:'+i+':'+(l.id||''),label:(l.name||'Lane')+' · '+s.distance+' m · '+from,s,kind:'lane'});});
   _vnA.items.filter(x=>x.flat).forEach(x=>{const p=vnStart(x),c=vnCourse(x,x.vid);if(!p||!c||vadmKm(o,p)>25||same(c))return;out.push({k:'o:'+x.vid,label:x.n+' · '+x.c[0].d+' m · loose old venue',s:c,kind:'loose',flat:x});});
   return out;
 }
-/* step 3: your own, your clubs' and the old file's hazards within 3 km of the course */
+/* step 3: your own and your clubs' hazards within 3 km of the course */
 function vadmHzSources(x){
   const cp=crsAPts(x),have=new Set((x.hz||[]).map(h=>JSON.stringify(h.pts))),near=p=>p.some(q=>cp.some(r=>vadmKm([r[0],r[1]],q)<3));
   const out=[];
   navLive().forEach(l=>{if(navMode(l)!=='hazard')return;const p=navCleanPts(l);if(p.length&&!have.has(JSON.stringify(p))&&near(p))out.push({l,p,from:'mine',label:'my line'});});
   navClubsLive().filter(c=>!c.gone).forEach(c=>navClubLines(c).forEach(l=>{if(navMode(l)!=='hazard')return;const p=navCleanPts(l);if(p.length&&!have.has(JSON.stringify(p))&&near(p))out.push({l,p,from:'club',club:c,label:c.name});}));
-  (_crsA.lines||[]).forEach(z=>{const l=z.line;if(navMode(l)!=='hazard')return;const p=navCleanPts(l);if(p.length&&!have.has(JSON.stringify(p))&&near(p))out.push({l,p,from:'file',label:'old courses file'});});
   return out;
 }
 async function vadmHzSave(v,cid,patch,txt){
@@ -6266,7 +6214,7 @@ window.openVenueAdmin=async function(preSector){
     const s=SECTORS_DB.find(x=>x.id===_vadmPre),st=s&&vadmStartOf(s);
     if(st){try{await venuesAround(st[0],st[1],true);}catch(e){}const nv=vadmVenues().map(v=>({v,d:vnStart(v)?vadmKm(vnStart(v),st):1e9})).sort((a,b)=>a.d-b.d)[0];_vm.step=2;if(nv&&nv.d<25)_vm.vid=nv.v.vid;}
   }
-  vadmDraw(true);crsALoad();vnLoad();
+  vadmDraw(true);vnLoad();
 };
 async function vadmMapClick(lat,lon){
   if(_vm.draw){_vm.draw.push([+lat.toFixed(6),+lon.toFixed(6)]);vadmDraw();return;}
