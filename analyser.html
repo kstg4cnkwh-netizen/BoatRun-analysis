@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_74">
+<meta name="br-build" content="Analyser_261207_75">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2200,8 +2200,21 @@ function recSinceCtl() {
     + (recSinceT() ? '<button type="button" onclick="window.setRecSince(\'\')" style="padding:3px 10px;font-size:11px;font-weight:700;border-radius:12px;border:1px solid var(--border,#ccc);background:transparent;color:inherit;cursor:pointer;">All time</button>' : '<span style="color:var(--muted);">all time</span>')
     + hint + '</div>';
 }
+/* 7 Dec: the since date is saved to Drive with the other settings; the newest change wins */
+function recSinceFromPrefs(p) {
+  const x = p && p.recSince; if (!x || typeof x !== 'object') return false;
+  let at = 0; try { at = +localStorage.getItem('br_rec_since_at') || 0; } catch (e) {}
+  if (!(+x.at > at)) return false;
+  const v = /^\d{4}-\d{2}-\d{2}$/.test(x.v || '') ? x.v : '';
+  try { localStorage.setItem('br_rec_since_at', String(+x.at)); } catch (e) {}
+  if (v === REC_SINCE) return false;
+  REC_SINCE = v; try { localStorage.setItem('br_rec_since', REC_SINCE); } catch (e) {}
+  return true;
+}
 window.setRecSince = function (v) {
   REC_SINCE = /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; try { localStorage.setItem('br_rec_since', REC_SINCE); } catch (e) {}
+  const at = Date.now(); try { localStorage.setItem('br_rec_since_at', String(at)); } catch (e) {}
+  if (AnalyserDrive.isSignedIn()) AnalyserDrive.pushPrefs({ recSince: { v: REC_SINCE, at } }).catch(() => {});
   try { renderRecords(); } catch (e) {}
   if (typeof window._sumRender === 'function' && (document.getElementById('_summary_modal') || document.getElementById('sz-sumbody'))) { try { window._sumRender(); } catch (e) {} }
 };
@@ -2360,6 +2373,7 @@ async function pullPrefsAndApply() {
     try { localStorage.setItem('br_week_start', String(prefs.calendar.weekStart)); } catch {}
   }
   try { codeHistFromPrefs(prefs.squadCodes); } catch {}
+  try { if (recSinceFromPrefs(prefs)) renderRecords(); } catch {}
   if (prefs.records) {
     RECORDS_DB = mergeRecords(RECORDS_DB, prefs.records);
     try { localStorage.setItem('br_records', JSON.stringify(RECORDS_DB)); } catch {}
@@ -16954,6 +16968,7 @@ async function renderSummaryInto(body){
     }catch{}
   }).catch(()=>{});
   AnalyserDrive.pullPrefs().then(cur=>{
+    if(cur&&_alive()&&recSinceFromPrefs(cur)){try{renderRecords();}catch{}render();}
     if(!cur||!cur.records||!_alive())return;
     const before=JSON.stringify(RECORDS_DB);
     RECORDS_DB=mergeRecords(RECORDS_DB,cur.records);
