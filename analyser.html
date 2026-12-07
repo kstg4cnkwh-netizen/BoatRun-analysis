@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_71">
+<meta name="br-build" content="Analyser_261207_72">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1685,6 +1685,26 @@ const AnalyserDrive = {
     }, 'Weight', 45000, fileId);
     this._ok(r, 'Weight');
   },
+  /* 7 Dec: trim to [aMs, bMs] (absolute ms), or undo the trim when both are null. Renames the file to the new totals. */
+  async patchTrim(fileId, aMs, bMs) {
+    this._check();
+    const content = await this.fetchSession(fileId);
+    if (aMs == null) { if (!content.trimCut) throw new Error('This session is not trimmed'); trimUndo(content); }
+    else trimApply(content, aMs, bMs);
+    const mResp = await this._api(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name`, {}, 'Trim', null, fileId);
+    this._ok(mResp, 'Trim');
+    const { name: curName } = await mResp.json();
+    const name = trimRename(curName, content);
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify(name !== curName ? { name } : {})], {type:'application/json'}));
+    form.append('file', new Blob([JSON.stringify(content)], {type:'application/json'}));
+    const r = await this._api(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`, {
+      method: 'PATCH', body: form
+    }, 'Trim', 60000, fileId);
+    this._ok(r, 'Trim');
+    this._invalidateFolder();
+    return { name, content };
+  },
   /* Wind for this session (Open-Meteo rows and/or a hand-set value); null clears it. */
   async patchWind(fileId, w) {
     this._check();
@@ -3030,7 +3050,7 @@ function sessionToAnalyserFmt(s) {
     avg_catch_consistency_stdev: s.avgConsistency, avg_oar_angle_deg: s.avgOarAngle,
     avg_vel_eff_pct: s.avgVelEff, detected_axis: s.detectedAxis,
     cal_noise_floor_ms2: s.calNoiseFloor, cal_slope_thresh_ms3: s.calThresh,
-    session_mode: s.sessionMode || 'water', erg: s.erg || null,
+    session_mode: s.sessionMode || 'water', erg: s.erg || null, trimmed: !!s.trimCut,
     boat_type: (s.sessionMode !== 'erg' && BOAT_ORDER.includes(s.boatType)) ? s.boatType : null,
     boat_mixed: !!(s.sessionMode !== 'erg' && s.boatMixed && s.boatType && s.boatType !== '1x'),
     boat_coastal: !!(s.sessionMode !== 'erg' && s.boatCoastal && s.boatType),
@@ -9280,9 +9300,12 @@ function buildMeta(fname,sum) {
   const raceBadge=_isRace
     ?' <span title="Race'+(_canRace?' \u2013 tap to unmark':'')+'"'+(_canRace?' onclick="toggleSessionRace()"':'')+' style="'+(_canRace?'cursor:pointer;':'')+'font-size:12px;font-weight:800;background:#c0392b;border-radius:4px;padding:1px 7px;color:#fff;letter-spacing:.04em;vertical-align:middle;">\u{1F3C1} RACE</span>'
     :(_canRace?' <span title="Mark this session as a race" onclick="toggleSessionRace()" style="cursor:pointer;font-size:11px;font-weight:700;border:1px dashed rgba(255,255,255,.6);border-radius:4px;padding:1px 7px;color:rgba(255,255,255,.85);vertical-align:middle;">+ Race</span>':'');
+  /* 7 Dec: trim the start / end of an on-water session */
+  const _canTrim=!!(_cs&&_cs.fileId&&!_cs.squadCode&&!(sum&&sum.session_mode==='erg'));
+  const trimBadge=_canTrim?' <span title="'+(sum&&sum.trimmed?'Trimmed \u2013 tap to change or undo':'Cut the start or end of this session')+'" onclick="openTrimSession()" style="cursor:pointer;font-size:11px;font-weight:700;border:1px '+(sum&&sum.trimmed?'solid':'dashed')+' rgba(255,255,255,.6);border-radius:4px;padding:1px 7px;color:rgba(255,255,255,.85);vertical-align:middle;">\u2702 '+(sum&&sum.trimmed?'Trimmed':'Trim')+'</span>':'';
   document.getElementById('hdrmeta').innerHTML=
     '<span class="hdrname" style="cursor:pointer;border-bottom:1px dotted rgba(255,255,255,.5);font-size:19px;font-weight:700;" onclick="renameCurrentSession()" title="Tap to rename">'+safe+'</span>'
-    +' <span style="color:var(--muted);font-size:12px;">✎</span>'+btBadge+raceBadge+sqBadge+'<br><span style="font-size:12px;font-weight:400;color:rgba(255,255,255,.75);">'+date+(time?' '+time:'')+' · '+dist+' · '+dur+(_locName?' · \u{1F4CD} '+_locName.replace(/&/g,'&amp;').replace(/</g,'&lt;'):'')+'</span>'
+    +' <span style="color:var(--muted);font-size:12px;">✎</span>'+btBadge+raceBadge+trimBadge+sqBadge+'<br><span style="font-size:12px;font-weight:400;color:rgba(255,255,255,.75);">'+date+(time?' '+time:'')+' · '+dist+' · '+dur+(_locName?' · \u{1F4CD} '+_locName.replace(/&/g,'&amp;').replace(/</g,'&lt;'):'')+'</span>'
     +'<div onclick="editSessionNote()" title="Tap to edit notes" style="cursor:pointer;margin-top:3px;font-size:12px;font-weight:400;line-height:1.35;white-space:pre-wrap;max-width:640px;color:'+(sum&&sum.note?'#ffe58a':'rgba(255,255,255,.55)')+';">'
     +(sum&&sum.note?'📝 '+String(sum.note).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'):'+ Add note')+'</div>';
 }
@@ -9375,6 +9398,178 @@ function toggleSessionRace(){
     });
 }
 window.toggleSessionRace=toggleSessionRace;
+/* 7 Dec: TRIM a session's start and end (on-water only - erg keeps the PM5's numbers).
+   The id and the filename's date/time stay as recorded, so Metrics still finds the
+   file on Drive. Everything cut, and the original totals, are kept inside the file in
+   trimCut, so Undo trim puts the session back exactly. Nothing is resent to Strava,
+   Garmin or Concept2. */
+const TRIM_KEYS=['startTime','endTime','duration','distance','strokeCount','avgPace','avgMovingPace','avgRate','maxRate','avgDPS',
+  'avgRunLossM','avgRunLossPct','avgRecRunPct','avgRunLossMps','avgCatch','avgChar','avgConsistency','avgImpulse','avgRdi','avgRatio',
+  'avgCheckDelta','avgVelEff','avgCatchDuration','catchPeakSess','laps','workoutLapMetrics','lapsOrig','manualLaps','vidSync'];
+const TRIM_ARRS=['strokes','gpsTrace','hrTrace'];
+function _trimRowAvg(arr,k){const ok=x=>x&&x.rate!=null&&!isNaN(x.rate)&&x.rate>5&&x.rate<50;const r=arr.filter(ok);const a=r.length>=3?r:arr;
+  const v=a.map(o=>o&&o[k]).filter(n=>n!=null&&!isNaN(n)&&n!==0);return v.length?v.reduce((p,q)=>p+q,0)/v.length:null;}
+/* Distance (m from the start) at absolute time t: from the GPS trace, else the strokes. */
+function _trimDistFn(s){
+  const T0=+s.startTime,Te=+s.endTime||T0+(+s.duration||0)*1000;
+  let pts=(s.gpsTrace||[]).filter(p=>p&&p.t>0&&p.dist!=null&&isFinite(p.dist)).map(p=>[+p.t,+p.dist]);
+  if(pts.length<5)pts=(s.strokes||[]).filter(r=>r&&r.t>0&&r.dist!=null&&isFinite(r.dist)).map(r=>[+r.t,+r.dist]);
+  pts.sort((a,b)=>a[0]-b[0]);pts.unshift([T0,0]);if(+s.distance>0)pts.push([Math.max(Te,pts[pts.length-1][0]),+s.distance]);
+  return t=>{if(t<=pts[0][0])return pts[0][1];for(let i=1;i<pts.length;i++){if(t<=pts[i][0]){const a=pts[i-1],b=pts[i],f=b[0]>a[0]?(t-a[0])/(b[0]-a[0]):1;return a[1]+(b[1]-a[1])*f;}}return pts[pts.length-1][1];};
+}
+/* Laps hold startT (s) / startD (m) from the session start: shift them, clip the end ones, drop the rest. */
+function _trimLaps(arr,aS,eS,distAbs,T0,d0,strokes){
+  if(!Array.isArray(arr)||!arr.length)return arr;
+  let cT=0,cD=0;const out=[];
+  arr.forEach(l=>{
+    const st=l.startT!=null?+l.startT:cT,sd=l.startD!=null?+l.startD:cD,tm=+l.time||0,ds=+l.dist||0;cT=st+tm;cD=sd+ds;
+    const ns=Math.max(st,aS),ne=Math.min(st+tm,eS);if(ne-ns<1)return;
+    const o=Object.assign({},l);
+    if(ns>st||ne<st+tm){
+      const dS=ns>st?distAbs(T0+ns*1000):sd,dE=ne<st+tm?distAbs(T0+ne*1000):sd+ds;
+      o.time=Math.round((ne-ns)*10)/10;o.dist=Math.max(0,Math.round(dE-dS));o.startD=Math.round(dS-d0);
+      const p=o.dist>0?o.time/o.dist*500:null;if('pace' in o||!('lapPace' in o))o.pace=p;if('lapPace' in o)o.lapPace=p;
+      if('strokes' in o&&strokes)o.strokes=strokes.filter(r=>{const e=(r.t-T0)/1000;return e>=ns&&e<ne;}).length;
+    }else o.startD=Math.round((sd-d0)*10)/10;
+    o.startT=Math.round((ns-aS)*10)/10;out.push(o);
+  });
+  out.forEach((l,i)=>{if(l.n!=null)l.n=i+1;});
+  return out.length?out:null;
+}
+function trimApply(s,aMs,bMs){
+  if(s.trimCut)trimUndo(s);
+  const T0=+s.startTime,Te=+s.endTime||T0+(+s.duration||0)*1000;
+  aMs=Math.max(T0,Math.round(aMs));bMs=Math.min(Te,Math.round(bMs));
+  if(!(bMs-aMs>=60000))throw new Error('Keep at least 1 minute');
+  const distAbs=_trimDistFn(s),d0=distAbs(aMs),d1=distAbs(bMs),aS=(aMs-T0)/1000,eS=(bMs-T0)/1000;
+  const orig={};TRIM_KEYS.forEach(k=>{if(s[k]!==undefined)orig[k]=s[k];});
+  const tc={at:Date.now(),d0,orig,pre:{},post:{}};
+  TRIM_ARRS.forEach(k=>{const a=s[k];if(!Array.isArray(a))return;
+    tc.pre[k]=a.filter(x=>!(x&&x.t>=aMs));tc.post[k]=a.filter(x=>x&&x.t>bMs);
+    s[k]=a.filter(x=>x&&x.t>=aMs&&x.t<=bMs).map(x=>(x.dist!=null&&isFinite(x.dist))?Object.assign({},x,{dist:x.dist-d0}):x);});
+  if(Array.isArray(s.paceTrace)&&Array.isArray(s.paceTimes)&&s.paceTrace.length===s.paceTimes.length){
+    const pt=s.paceTrace,tm=s.paceTimes,ins=i=>tm[i]>=aMs&&tm[i]<=bMs;
+    tc.pre.paceTrace=pt.filter((v,i)=>tm[i]<aMs);tc.pre.paceTimes=tm.filter(t=>t<aMs);
+    tc.post.paceTrace=pt.filter((v,i)=>tm[i]>bMs);tc.post.paceTimes=tm.filter(t=>t>bMs);
+    s.paceTrace=pt.filter((v,i)=>ins(i));s.paceTimes=tm.filter((t,i)=>ins(i));
+  }
+  const st=s.strokes||[];
+  s.laps=_trimLaps(s.laps,aS,eS,distAbs,T0,d0,st);
+  s.workoutLapMetrics=_trimLaps(s.workoutLapMetrics,aS,eS,distAbs,T0,d0,st);
+  if(s.lapsOrig&&typeof s.lapsOrig==='object')s.lapsOrig={laps:_trimLaps(s.lapsOrig.laps,aS,eS,distAbs,T0,d0,st)||null,workoutLapMetrics:_trimLaps(s.lapsOrig.workoutLapMetrics,aS,eS,distAbs,T0,d0,st)||null};
+  if(Array.isArray(s.manualLaps)){const len=eS-aS,nd=d1-d0;let tail=null;
+    const ml=[];s.manualLaps.forEach(x=>{const t=+x.t-aS;if(t<=0.5)return;if(t>len+0.5){if(!tail)tail=x;return;}const o=Object.assign({},x,{t:+t.toFixed(2)});if(x.d!=null)o.d=Math.round(+x.d-d0);ml.push(o);});
+    if(tail&&(!ml.length||ml[ml.length-1].t<len-1)){const o=Object.assign({},tail,{t:+len.toFixed(2)});if(tail.d!=null)o.d=Math.round(nd);ml.push(o);}
+    s.manualLaps=ml.length?ml:null;}
+  if(s.vidSync&&typeof s.vidSync==='object'){const v={};Object.keys(s.vidSync).forEach(k=>{const o=s.vidSync[k];v[k]=(o&&typeof o==='object'&&isFinite(o.offset))?Object.assign({},o,{offset:Math.round((o.offset-aS)*100)/100}):o;});s.vidSync=v;}
+  /* Totals, worked out the way Metrics does at the end of a session */
+  s.startTime=aMs;s.endTime=bMs;
+  s.duration=Math.max(1,Math.round(((+s.duration||(Te-T0)/1000)-aS-Math.max(0,(Te-bMs)/1000))*10)/10);
+  s.distance=Math.round((d1-d0)*10)/10;s.strokeCount=st.length;
+  s.avgPace=s.distance>5?+(s.duration/s.distance*500).toFixed(1):0;
+  const mp=movingPaceOf(s.paceTrace,s.paceTimes);if(mp>0)s.avgMovingPace=mp;else delete s.avgMovingPace;
+  const rv=st.map(x=>x.rate).filter(v=>v!=null&&!isNaN(v)&&v>5&&v<50);
+  s.avgRate=rv.length?+(rv.reduce((p,q)=>p+q,0)/rv.length).toFixed(1):0;s.maxRate=rv.length?Math.max(...rv):0;
+  [['avgRunLossM','runLossM'],['avgRunLossPct','runLossPct'],['avgRecRunPct','recRunPct'],['avgRunLossMps','runLossMps'],['avgDPS','dps'],['avgCatch','catchPeak'],
+   ['avgChar','char'],['avgImpulse','driveImpulse'],['avgRdi','rdi'],['avgRatio','strokeRatio'],['avgCheckDelta','checkDelta'],['avgVelEff','velEff'],['avgCatchDuration','catchDuration']]
+    .forEach(([k,f])=>{if(s[k]!==undefined)s[k]=_trimRowAvg(st,f);});
+  if(s.avgConsistency!==undefined){const v=_trimRowAvg(st,'catchConsistency');s.avgConsistency=v!=null?Math.round(v):null;}
+  if(s.catchPeakSess!=null){const v=st.map(x=>x.catchPeak).filter(n=>n!=null&&isFinite(n));s.catchPeakSess=v.length?Math.max(...v):null;}
+  s.trimCut=tc;
+  return s;
+}
+function trimUndo(s){
+  const tc=s.trimCut;if(!tc||!tc.orig)return s;
+  const d0=+tc.d0||0;
+  TRIM_ARRS.forEach(k=>{const pre=tc.pre&&tc.pre[k],post=tc.post&&tc.post[k];if(!Array.isArray(s[k])&&!pre&&!post)return;
+    s[k]=(pre||[]).concat((s[k]||[]).map(x=>(x&&x.dist!=null&&isFinite(x.dist))?Object.assign({},x,{dist:x.dist+d0}):x),post||[]);});
+  if(tc.pre&&tc.pre.paceTrace){s.paceTrace=tc.pre.paceTrace.concat(s.paceTrace||[],tc.post.paceTrace||[]);s.paceTimes=tc.pre.paceTimes.concat(s.paceTimes||[],tc.post.paceTimes||[]);}
+  TRIM_KEYS.forEach(k=>{if(k in tc.orig)s[k]=tc.orig[k];else delete s[k];});
+  delete s.trimCut;
+  return s;
+}
+/* Filename: new distance, time and stroke count. The date/time part stays as recorded. */
+function trimRename(name,s){
+  const p=n=>String(n).padStart(2,'0'),d=Math.round(+s.duration||0);
+  return String(name).replace(/_\d+m_\d{2}h\d{2}m\d{2}s/,'_'+Math.round(+s.distance||0)+'m_'+p(Math.floor(d/3600))+'h'+p(Math.floor((d%3600)/60))+'m'+p(d%60)+'s')
+    .replace(/_\d+str(?=[_.])/,'_'+(s.strokeCount||0)+'str');
+}
+/* Bests that came from this session are taken out before it reloads; the reload puts back the ones it still holds. */
+function _trimRecsOut(fid){
+  const out=[];const walk=(T,path)=>{if(!T||typeof T!=='object')return;Object.keys(T).forEach(k=>{const e=T[k];
+    if(e&&typeof e==='object'&&e.fileId===fid&&(e.timeMs!=null||e.distM!=null)){out.push([path+'.'+k,e.timeMs,e.distM]);delete T[k];}});};
+  ['water'].forEach(m=>{walk(RECORDS_DB[m],m);walk(RECORDS_DB[m]&&RECORDS_DB[m].dur,m+'.dur');});
+  Object.keys(RECORDS_DB.wb2||{}).forEach(b=>{walk(RECORDS_DB.wb2[b],'wb2.'+b);walk(RECORDS_DB.wb2[b].dur,'wb2.'+b+'.dur');});
+  return out;
+}
+function _trimRecsLost(fid,was){
+  const get=p=>p.split('.').reduce((o,k)=>o&&o[k],RECORDS_DB);
+  const lost=was.filter(([p,t,d])=>{const e=get(p);return !e||e.fileId!==fid||(t!=null&&e.timeMs!==t)||(d!=null&&e.distM!==d);}).length;
+  try{localStorage.setItem('br_records',JSON.stringify(RECORDS_DB));}catch{}
+  try{renderRecords();schedulePushRecordsToPrefs();}catch{}
+  return lost;
+}
+function openTrimSession(){
+  if(activeSessionIdx<0||activeSessionIdx>=SESSIONS.length)return;
+  const sess=SESSIONS[activeSessionIdx],d=sess.d||{},sum=d.sum||{};
+  if(!sess.fileId||sess.squadCode||sum.session_mode==='erg')return;
+  const T0=Date.parse(sum.start_time),len=Math.max(60,Math.round(+sum.duration_s||0)),hasCut=!!sum.trimmed;
+  const sp=(d.strokes||[]).filter(r=>r.pace>60&&r.pace<600&&isFinite(r.elapsed)).map(r=>[r.elapsed,500/r.pace]);
+  const dp=[[0,0]].concat((d.gpsTrace&&d.gpsTrace.length>4?d.gpsTrace.map(p=>[(p.t-T0)/1000,+p.dist]):(d.strokes||[]).map(r=>[r.elapsed,+r.dist])).filter(x=>isFinite(x[0])&&isFinite(x[1])));
+  const distAt=t=>{let v=0;for(const x of dp){if(x[0]>t)break;v=x[1];}return v;};
+  const endD=+sum.distance_m||distAt(len);
+  document.getElementById('_trim_modal')?.remove();
+  const ov=document.createElement('div');ov.id='_trim_modal';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;';
+  ov.innerHTML='<div style="background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(94vw,720px);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,Helvetica Neue,sans-serif;">'
+    +'<div style="font-size:16px;font-weight:700;margin-bottom:4px;">✂ Trim session</div>'
+    +'<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Drag the handles to cut the start and end. The cut part is kept in the file, so you can undo it later.</div>'
+    +'<canvas id="_trim_cv" style="width:100%;height:150px;display:block;touch-action:none;cursor:ew-resize;background:var(--s2);border-radius:6px;"></canvas>'
+    +'<div style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px;"><span style="width:44px;">Start</span><input id="_trim_a" type="range" min="0" max="'+len+'" step="1" value="0" style="flex:1;"><span id="_trim_al" style="width:110px;text-align:right;"></span></div>'
+    +'<div style="display:flex;gap:10px;align-items:center;margin-top:6px;font-size:13px;"><span style="width:44px;">End</span><input id="_trim_b" type="range" min="0" max="'+len+'" step="1" value="'+len+'" style="flex:1;"><span id="_trim_bl" style="width:110px;text-align:right;"></span></div>'
+    +'<div id="_trim_sum" style="margin-top:10px;font-size:14px;font-weight:600;"></div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">'
+    +(hasCut?'<button id="_trim_undo" style="margin-right:auto;padding:9px 16px;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;font-family:inherit;">Undo trim</button>':'')
+    +'<button id="_trim_cancel" style="padding:9px 16px;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;font-family:inherit;">Cancel</button><button id="_trim_ok" style="padding:9px 16px;background:var(--b);border:1px solid var(--b);border-radius:6px;color:#000;font-weight:700;cursor:pointer;font-family:inherit;">Save trim</button></div></div>';
+  document.body.appendChild(ov);
+  const $=id=>document.getElementById(id),cv=$('_trim_cv'),ia=$('_trim_a'),ib=$('_trim_b');
+  const close=()=>ov.remove();
+  const draw=()=>{
+    const W=cv.clientWidth,H=cv.clientHeight,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;
+    const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+    const X=t=>t/len*W,vs=sp.map(x=>x[1]),vmax=Math.max(1,...vs)*1.05,vmin=Math.min(vmax-0.5,...vs)*0.9;
+    c.strokeStyle='#1f77b4';c.lineWidth=1.5;c.beginPath();sp.forEach((x,i)=>{const px=X(x[0]),py=H-8-((x[1]-vmin)/(vmax-vmin))*(H-20);i?c.lineTo(px,py):c.moveTo(px,py);});c.stroke();
+    const a=+ia.value,b=+ib.value;c.fillStyle='rgba(0,0,0,.6)';c.fillRect(0,0,X(a),H);c.fillRect(X(b),0,W-X(b),H);
+    c.fillStyle='#ffcc00';[a,b].forEach(t=>{c.fillRect(X(t)-1.5,0,3,H);c.fillRect(X(t)-6,H/2-14,12,28);});
+    const da=distAt(a),db=b>=len?endD:distAt(b);
+    $('_trim_al').textContent=fmtTime(a)+' · '+Math.round(da)+' m';$('_trim_bl').textContent=fmtTime(b)+' · '+Math.round(db)+' m';
+    $('_trim_sum').textContent=(a>0||b<len)?'New session: '+fmtDistU(db-da)+distULabelU()+' · '+fmtTime(b-a)+'  (was '+fmtDistU(endD)+distULabelU()+' · '+fmtTime(len)+')':'Nothing cut yet';
+    $('_trim_ok').disabled=!(a>0||b<len)||b-a<60;$('_trim_ok').style.opacity=$('_trim_ok').disabled?.4:1;
+  };
+  ia.oninput=()=>{if(+ia.value>+ib.value-60)ia.value=Math.max(0,+ib.value-60);draw();};
+  ib.oninput=()=>{if(+ib.value<+ia.value+60)ib.value=Math.min(len,+ia.value+60);draw();};
+  let drag=null;const tAt=e=>{const r=cv.getBoundingClientRect();return Math.max(0,Math.min(len,Math.round((e.clientX-r.left)/r.width*len)));};
+  cv.onpointerdown=e=>{const t=tAt(e);drag=Math.abs(t-ia.value)<=Math.abs(t-ib.value)?ia:ib;cv.setPointerCapture(e.pointerId);drag.value=t;drag.oninput();};
+  cv.onpointermove=e=>{if(drag){drag.value=tAt(e);drag.oninput();}};cv.onpointerup=()=>{drag=null;};
+  $('_trim_cancel').onclick=close;ov.onclick=e=>{if(e.target===ov)close();};
+  const run=async(undo)=>{
+    if(!AnalyserDrive.isSignedIn()){toast('Link Drive to trim a session');return;}
+    const ok=$('_trim_ok'),un=$('_trim_undo');ok.disabled=true;if(un)un.disabled=true;ok.textContent='Saving…';
+    try{
+      const r=await AnalyserDrive.patchTrim(sess.fileId,undo?null:T0+(+ia.value)*1000,undo?null:T0+(+ib.value)*1000);
+      close();
+      if(r.name)_fidNames[sess.fileId]=r.name;
+      const was=_trimRecsOut(sess.fileId);
+      const s2=JSON.parse(JSON.stringify(r.content));applySessionUnits(s2);
+      addSessionFromData(sessionToAnalyserFmt(s2),sess.label,true,sess.fileId);
+      const lost=_trimRecsLost(sess.fileId,was);
+      toast((undo?'Trim undone':'✂ Session trimmed')+(lost?' – '+lost+' best'+(lost>1?'s':'')+' changed: run Rescan in Records':''),lost?6000:2500);
+    }catch(e){ok.disabled=false;if(un)un.disabled=false;ok.textContent='Save trim';if(!driveAuthExpired(e))toast('Trim failed: '+e.message,4000);}
+  };
+  $('_trim_ok').onclick=()=>run(false);if($('_trim_undo'))$('_trim_undo').onclick=()=>run(true);
+  requestAnimationFrame(draw);
+}
+window.openTrimSession=openTrimSession;
 /* Notes typed here are saved into the session's Drive file, and Metrics picks
    them up on its next Drive check. Squad / file sessions only change here. */
 function editSessionNote(){
@@ -14445,7 +14640,7 @@ ${trackpoints}        </Track>
    the same link and refreshes its copy. */
 const SHARE_DB = 'https://boatrun-default-rtdb.asia-southeast1.firebasedatabase.app';
 const SHARE_PAGE = 'https://boatrun.au/analyser.html?s=';
-const SHARE_DROP = ['imuTrace', 'gpsRawTrace', 'coachUploads', 'coachSeen', 'squadCode', 'noStrava', 'noC2'];
+const SHARE_DROP = ['imuTrace', 'gpsRawTrace', 'trimCut', 'coachUploads', 'coachSeen', 'squadCode', 'noStrava', 'noC2'];
 function shareStrip(s) { const o = Object.assign({}, s); SHARE_DROP.forEach(k => { delete o[k]; }); return o; }
 function shareNewId() {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
