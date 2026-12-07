@@ -31,7 +31,9 @@ competitive masters sculler. He has basic coding skills.
   Android plugins (`BoatVideoPlugin`, `VideoFolderPickerPlugin`) are registered in
   `MainActivity` with `registerPlugin(...)` **before** `super.onCreate`.
 - **`BoatRun-analysis` deploys to the live site on every push to `main`** (GitHub Pages,
-  `scripts/build.js` obfuscates). Never push or merge to its `main` unless David asks.
+  `scripts/build.js` obfuscates). Merge Analyser and website changes to `main` straight after
+  testing (headless check passes, no page errors), then check the Pages deploy succeeded.
+  Never merge untested work. Metrics and `BoatRun-viewer` still go to `main` only when asked.
 - `BoatRun-analysis` and `BoatRun-viewer` are public: anyone can read every file in them.
   Never put Metrics, Worker code or anything private there. Treat a push to either repo's
   `main` as going live.
@@ -43,7 +45,7 @@ competitive masters sculler. He has basic coding skills.
 - The app version (x.y.z) only changes when David says. He also sets it in Xcode and in
   `android/app/build.gradle` (versionName, and versionCode +1).
 - Commit each finished change with a message like `Metrics_261204_102: erg curve labels`.
-  Don't push unless asked.
+  Don't push unless asked (except Analyser and website changes, which go straight to `main`).
 
 ## Editing these big single files
 - Make exact, small replacements. Check each anchor matches exactly once before replacing.
