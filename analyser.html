@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_67">
+<meta name="br-build" content="Analyser_261207_68">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -811,6 +811,7 @@ body.light .hdrname{color:#fff;}
       <button class="hbtn" id="paneorderbtn" title="Change the order of the session panes"><img class="hmenu-icon" src="icons/Tiles.svg"><span>Pane order</span></button>
     </div>
   </div>
+  <button class="hbtn hicon-btn" id="checkinbtn" title="Daily check-in: sleep, soreness, energy, weight" onclick="anWellOpen()"><img class="hicon-img" src="icons/Add.svg"><span class="hicon-txt" id="checkinlbl">Check-in</span></button>
   <button class="hbtn hicon-btn" id="infobtn" title="What the metrics mean"><img class="hicon-img" src="icons/Metrics.svg"><span class="hicon-txt">Metrics</span></button>
   <a class="hbtn hicon-btn" href="./stroke-curve.html" target="_blank" rel="noopener" title="How to read your stroke curve"><img class="hicon-img" src="icons/Curve.svg"><span class="hicon-txt">Explanation</span></a>
   <button class="hbtn hicon-btn" id="squadsbtn" title="Your squads: members and roles"><img class="hicon-img" src="icons/Squad.svg"><span class="hicon-txt">Squads</span></button>
@@ -18973,7 +18974,9 @@ function tlSetSess(key,patch){SESS_LOAD[key]={...(SESS_LOAD[key]||{}),...patch,r
 /* ══ 4 Dec: DAILY CHECK-IN in the Analyser - the same check-in as the phone (sleep, soreness, energy, resting HR, HRV)
    plus BODY WEIGHT for watts per kg. Saved into the same wellness record, so the phone sees it and the other way round. ══ */
 function anWellBtnHtml(){const done=!!(WELLNESS[_dayKey(Date.now())]);return '<button type="button" id="sz-checkin" onclick="anWellOpen()" style="display:block;width:100%;margin:0 0 10px;padding:'+(done?'8px':'12px')+' 10px;border-radius:10px;border:'+(done?'1.5px solid rgba(255,255,255,.3)':'none')+';background:'+(done?'transparent':'#27ae60')+';color:'+(done?'rgba(255,255,255,.6)':'#fff')+';font-size:'+(done?'11px':'13px')+';font-weight:800;letter-spacing:.05em;cursor:pointer;">'+(done?'✓ CHECK-IN DONE · EDIT':'TODAY’S CHECK-IN · SLEEP · SORENESS · ENERGY · WEIGHT')+'</button>';}
-function anWellBtnRefresh(){const b=document.getElementById('sz-checkin');if(b)b.outerHTML=anWellBtnHtml();}
+/* 7 Dec: Check-in in the top menu too - shows a tick once today's is done */
+function anWellBtnRefresh(){const b=document.getElementById('sz-checkin');if(b)b.outerHTML=anWellBtnHtml();const l=document.getElementById('checkinlbl');if(l)l.textContent=WELLNESS[_dayKey(Date.now())]?'\u2713 Check-in':'Check-in';}
+setTimeout(()=>{try{anWellBtnRefresh();}catch(e){}},0);
 function anWellSrcName(s){return s==='garmin'?'Garmin':s==='icu'?'intervals.icu':s==='health'?'Apple Health / Health Connect':'your watch';}
 /* latest weight on or before a day (kg), from the check-ins */
 /* 7 Dec: sessions from before your first weigh-in use that first weight - otherwise W/kg was empty for everything older than the day you started entering it */
