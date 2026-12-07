@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_73">
+<meta name="br-build" content="Analyser_261207_74">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2170,7 +2170,43 @@ function recBoatBase(l){return String(l||'').replace(/^[CM]+/,'');}
 function recBoatOk(l){return !!l&&/^C?M?(1x|2-|2x|4\+|4-|4x|8\+)$/.test(l);}
 /* Personal-best boat filter ('' = all boats). */
 let REC_BOAT = (() => { try { return localStorage.getItem('br_rec_boat') || ''; } catch (e) { return ''; } })();
+/* 7 Dec: SINCE date for personal bests. RECORDS_DB keeps only the all-time best,
+   so each own session's best efforts are also kept here (this browser only,
+   filled on every load and by Scan All for Records) to work out bests since a date. */
+let REC_SINCE = (() => { try { return localStorage.getItem('br_rec_since') || ''; } catch (e) { return ''; } })();
+let REC_HIST = (() => { try { return JSON.parse(localStorage.getItem('br_rec_hist') || '{}') || {}; } catch (e) { return {}; } })();
+let _recHistT = null;
+function recHistSave() { clearTimeout(_recHistT); _recHistT = setTimeout(() => { try { localStorage.setItem('br_rec_hist', JSON.stringify(REC_HIST)); } catch (e) {} }, 400); }
+function recSinceT() { const t = REC_SINCE ? new Date(REC_SINCE + 'T00:00:00').getTime() : NaN; return isFinite(t) ? t : null; }
+function recSinceSrc(mode) {
+  const m = mode === 'erg' ? 'erg' : 'water', t0 = recSinceT(), out = { dur: {} };
+  Object.keys(REC_HIST).forEach(fid => {
+    const x = REC_HIST[fid]; if (!x || x.m !== m) return;
+    const t = new Date(x.d).getTime(); if (!(t >= t0)) return;
+    if (m === 'water' && REC_BOAT && x.b !== REC_BOAT) return;
+    Object.keys(x.e || {}).forEach(d => { const v = x.e[d]; if (!(v > 0) || recIsExcl(RECORDS_DB, m, d, fid, x.d)) return;
+      if (!out[d] || v < out[d].timeMs) { out[d] = { timeMs: v, date: x.d, label: x.l, fileId: fid }; if (x.b) out[d].boat = x.b; } });
+    Object.keys(x.u || {}).forEach(k => { if (k === '_maxT') return; const v = x.u[k]; if (!(v > 0) || recIsExcl(RECORDS_DB, m, 'dur' + k, fid, x.d)) return;
+      if (!out.dur[k] || v > out.dur[k].distM) { out.dur[k] = { distM: v, date: x.d, label: x.l, fileId: fid }; if (x.b) out.dur[k].boat = x.b; if (k === 'max' && x.u._maxT > 0) out.dur[k].timeMs = x.u._maxT; } });
+  });
+  return out;
+}
+function recSinceTxt() { return recSinceT() ? ' \u00b7 since ' + fmtRecordDate(new Date(recSinceT()).toISOString()) : ''; }
+function recSinceCtl() {
+  let hint = '';
+  if (recSinceT()) { const nf = (AnalyserDrive.cachedList('RowSess_') || []).length, nh = Object.keys(REC_HIST).length; if (nh < nf) hint = '<span style="color:var(--muted);">Scan All for Records to include every session</span>'; }
+  return '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;margin:2px 0 8px;"><span style="font-weight:700;">Bests since</span>'
+    + '<input type="date" value="' + (recSinceT() ? REC_SINCE : '') + '" onchange="window.setRecSince(this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--border,#ccc);border-radius:6px;background:var(--s1);color:var(--text);font-family:inherit;">'
+    + (recSinceT() ? '<button type="button" onclick="window.setRecSince(\'\')" style="padding:3px 10px;font-size:11px;font-weight:700;border-radius:12px;border:1px solid var(--border,#ccc);background:transparent;color:inherit;cursor:pointer;">All time</button>' : '<span style="color:var(--muted);">all time</span>')
+    + hint + '</div>';
+}
+window.setRecSince = function (v) {
+  REC_SINCE = /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; try { localStorage.setItem('br_rec_since', REC_SINCE); } catch (e) {}
+  try { renderRecords(); } catch (e) {}
+  if (typeof window._sumRender === 'function' && (document.getElementById('_summary_modal') || document.getElementById('sz-sumbody'))) { try { window._sumRender(); } catch (e) {} }
+};
 function recSrc(mode) {
+  if (recSinceT()) return recSinceSrc(mode);
   if (mode !== 'erg' && REC_BOAT) { const w = (RECORDS_DB.wb2 || {})[REC_BOAT]; return w || { dur: {} }; }
   return RECORDS_DB[mode === 'erg' ? 'erg' : 'water'] || { dur: {} };
 }
@@ -2220,6 +2256,7 @@ function purgeForeignRecords(files){
     return isFinite(t)&&stamps.some(s=>s.erg===(m==='erg')&&Math.abs(s.t-t)<=120000);
   };
   let n=0;
+  if((files||[]).length){let k=0;Object.keys(REC_HIST).forEach(id=>{if(!ids.has(id)){delete REC_HIST[id];k++;}});if(k)recHistSave();}
   Object.keys(RECORDS_DB.wb2||{}).forEach(b=>{const db=RECORDS_DB.wb2[b]||{};
     Object.keys(db).forEach(k=>{if(k==='dur')return;if(!own(db[k],'water')){delete db[k];n++;}});
     Object.keys(db.dur||{}).forEach(k=>{if(!own(db.dur[k],'water')){delete db.dur[k];n++;}});});
@@ -3647,6 +3684,7 @@ function updateRecords(gpsTrace, label, dateISO, fileId, mode, boat) {
   const durations=computeBestDurations(gpsTrace);
   let changed=false;
   const bt=(m==='water'&&recBoatOk(boat))?boat:null;
+  if (fileId) { REC_HIST[fileId]={m,d:dateISO||null,l:label||'',e:efforts,u:durations}; if (bt) REC_HIST[fileId].b=bt; recHistSave(); }
   const apply=T=>{
   Object.keys(efforts).forEach(d=>{
     const cur=T[d];
@@ -3719,7 +3757,7 @@ function renderRecords() {
   if (!el) return;
   const targets=[500,1000,2000,5000,10000];
   function grpHTML(title,mode){
-    let h='<div class="sumgrp"><div class="sumgrp-hd">'+title+(mode==='water'&&REC_BOAT?' · '+recBoatText(REC_BOAT):'')+'</div>'+(mode==='water'?recBoatChips():'')+'<div class="sumgrp-cards">';
+    let h='<div class="sumgrp"><div class="sumgrp-hd">'+title+(mode==='water'&&REC_BOAT?' · '+recBoatText(REC_BOAT):'')+recSinceTxt()+'</div>'+(mode==='water'?recBoatChips():'')+'<div class="sumgrp-cards">';
     targets.forEach(d=>{
       const r=recSrc(mode)[d];
       const lbl=d>=1000?(d/1000)+'km':d+'m';
@@ -3730,7 +3768,7 @@ function renderRecords() {
     h+='</div></div>';
     return h;
   }
-  el.innerHTML='<div class="brpill">'+grpHTML('On-Water Personal Bests','water')+grpHTML('Erg Personal Bests','erg')+'</div>';
+  el.innerHTML='<div class="brpill">'+recSinceCtl()+grpHTML('On-Water Personal Bests','water')+grpHTML('Erg Personal Bests','erg')+'</div>';
 }
 
 window.excludeRecord=function(mode, target){
@@ -16932,8 +16970,9 @@ async function renderSummaryInto(body){
     html+=_sumGroupHTML('Erg','erg',erg,_sumOffsets.erg.m,_sumOffsets.erg.w);
     html+=_sumGroupHTML('Combined','combined',files,_sumOffsets.combined.m,_sumOffsets.combined.w);
     html+='<div class="brpill-row" style="margin-bottom:10px;"><button class="dzbtn dzbtn-sec" id="_sum-rescan"><img src="icons/Scan.svg"><span>Scan All for Records</span></button><button class="dzbtn dzbtn-sec" id="_sum-resetrecords"><img src="icons/Reset.svg"><span>Reset Records</span></button>'+(Object.keys(RECORDS_DB.excl||{}).length?'<button class="dzbtn dzbtn-sec" id="_sum-clearexcl"><span>Clear Exclusions ('+Object.keys(RECORDS_DB.excl).length+')</span></button>':'')+'</div>';
-    html+='<div class="brpill sumsec sumsec-water">'+sumSecHd('water','On water \u00b7 personal bests'+(REC_BOAT?' \u00b7 '+recBoatText(REC_BOAT):''))+'<div class="sumgrp">'+recBoatChips()+'<div class="sumgrp-cards">'+_sumRecordsCardsHTML('water')+'</div></div></div>'
-      +'<div class="brpill sumsec sumsec-erg">'+sumSecHd('erg','Erg \u00b7 personal bests')+'<div class="sumgrp"><div class="sumgrp-cards">'+_sumRecordsCardsHTML('erg')+'</div></div></div>';
+    html+=recSinceCtl();
+    html+='<div class="brpill sumsec sumsec-water">'+sumSecHd('water','On water \u00b7 personal bests'+(REC_BOAT?' \u00b7 '+recBoatText(REC_BOAT):'')+recSinceTxt())+'<div class="sumgrp">'+recBoatChips()+'<div class="sumgrp-cards">'+_sumRecordsCardsHTML('water')+'</div></div></div>'
+      +'<div class="brpill sumsec sumsec-erg">'+sumSecHd('erg','Erg \u00b7 personal bests'+recSinceTxt())+'<div class="sumgrp"><div class="sumgrp-cards">'+_sumRecordsCardsHTML('erg')+'</div></div></div>';
     body.innerHTML=html;
     body.querySelectorAll('button[data-nav]').forEach(btn=>{
       btn.onclick=()=>{
@@ -16976,6 +17015,7 @@ async function renderSummaryInto(body){
     if(resetBtn) resetBtn.onclick=()=>{
       if(!confirm('Reset all Personal Bests? Re-scan to restore.'))return;
       RECORDS_DB={water:{dur:{}},erg:{dur:{}},gen:Date.now(),excl:{...(RECORDS_DB.excl||{})}};
+      REC_HIST={};recHistSave();
       try{localStorage.setItem('br_records',JSON.stringify(RECORDS_DB));}catch{}
       if(AnalyserDrive.isSignedIn())AnalyserDrive.pushPrefs({records:RECORDS_DB}).catch(()=>{});
       toast('Personal Bests reset');
