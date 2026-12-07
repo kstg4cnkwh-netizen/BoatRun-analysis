@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_75">
+<meta name="br-build" content="Analyser_261207_76">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1545,6 +1545,42 @@ const AnalyserDrive = {
      removes the Drive file, but the phone keeps its own local copy — so a
      tombstone goes into the index to tell it to drop that session on its next
      sync. Best-effort throughout: a failed tombstone must never block a delete. */
+  /* 7 Dec: each session's best efforts (for bests since a date) in their own
+     file, so the settings file the phone reads stays small. */
+  HIST_NAME: 'BoatRunRecHist.json',
+  _histFid: null,
+  async _findHist() {
+    if (this._histFid) return this._histFid;
+    const q = encodeURIComponent(`name='${this.HIST_NAME}' and trashed=false`);
+    const r = await this._api(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)`, {}, 'Bests', 15000);
+    if (!r.ok) throw new Error('Bests list ' + r.status);
+    const d = await r.json();
+    const id = (d.files && d.files[0] && d.files[0].id) || null;
+    if (id) this._histFid = id;
+    return id;
+  },
+  async pullRecHist() {
+    if (!(await this.ensureToken())) return null;
+    const fid = await this._findHist();
+    if (!fid) return { s: {} };
+    const r = await this._api(`https://www.googleapis.com/drive/v3/files/${fid}?alt=media`, {}, 'Bests', 20000);
+    if (r.status === 404) { this._histFid = null; return { s: {} }; }
+    if (!r.ok) throw new Error('Bests read ' + r.status);
+    return r.json();
+  },
+  async pushRecHist(doc) {
+    if (!(await this.ensureToken())) return false;
+    const fid = await this._findHist();
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name: this.HIST_NAME, mimeType: 'application/json', ...(fid ? {} : { parents: ['appDataFolder'] }) })], { type: 'application/json' }));
+    form.append('file', new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    const url = fid ? `https://www.googleapis.com/upload/drive/v3/files/${fid}?uploadType=multipart&fields=id`
+                    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+    const r = await this._api(url, { method: fid ? 'PATCH' : 'POST', body: form }, 'Bests', 30000);
+    if (!r.ok) return false;
+    if (!fid) { try { const j = await r.json(); if (j && j.id) this._histFid = j.id; } catch (e) {} }
+    return true;
+  },
   MANIFEST_NAME: 'BoatRunIndex.json',
   _manifestFid: null,
   /* Matches the Metrics app: tombstones older than this are dropped, so the
@@ -2176,7 +2212,43 @@ let REC_BOAT = (() => { try { return localStorage.getItem('br_rec_boat') || ''; 
 let REC_SINCE = (() => { try { return localStorage.getItem('br_rec_since') || ''; } catch (e) { return ''; } })();
 let REC_HIST = (() => { try { return JSON.parse(localStorage.getItem('br_rec_hist') || '{}') || {}; } catch (e) { return {}; } })();
 let _recHistT = null;
-function recHistSave() { clearTimeout(_recHistT); _recHistT = setTimeout(() => { try { localStorage.setItem('br_rec_hist', JSON.stringify(REC_HIST)); } catch (e) {} }, 400); }
+function recHistSave(noSync) { clearTimeout(_recHistT); _recHistT = setTimeout(() => { try { localStorage.setItem('br_rec_hist', JSON.stringify(REC_HIST)); } catch (e) {} }, 400); if (!noSync) recHistSyncSoon(); }
+/* 7 Dec: the efforts are saved to Drive too, so every browser has them without a scan.
+   Merge per session (the newest working-out wins); Reset Records wipes both copies. */
+let REC_HIST_RESET = (() => { try { return +localStorage.getItem('br_rec_hist_reset') || 0; } catch (e) { return 0; } })();
+let _recHistSyncT = null, _recHistSyncBusy = null;
+function recHistSyncSoon(ms) {
+  try { if (!AnalyserDrive.isSignedIn()) return; } catch (e) { return; }
+  clearTimeout(_recHistSyncT); _recHistSyncT = setTimeout(() => { recHistSync().catch(() => {}); }, ms == null ? 5000 : ms);
+}
+async function recHistSync() {
+  if (!AnalyserDrive.isSignedIn()) return false;
+  if (_recHistSyncBusy) { await _recHistSyncBusy.catch(() => {}); }
+  _recHistSyncBusy = (async () => {
+    const rd = (await AnalyserDrive.pullRecHist()) || { s: {} };
+    const rs = (rd && rd.s && typeof rd.s === 'object') ? rd.s : {};
+    const reset = Math.max(REC_HIST_RESET, +rd.reset || 0);
+    const live = (AnalyserDrive.cachedList('RowSess_') || []).map(f => f.id), ids = live.length ? new Set(live) : null;
+    const out = {};
+    [rs, REC_HIST].forEach(src => Object.keys(src).forEach(id => {
+      const x = src[id]; if (!x || typeof x !== 'object') return;
+      if ((+x.at || 0) < reset) return;
+      if (ids && !ids.has(id)) return;
+      if (!out[id] || (+x.at || 0) > (+out[id].at || 0)) out[id] = x;
+    }));
+    const sig = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].at || 0]));
+    const so = sig(out), localChanged = so !== sig(REC_HIST);
+    if (reset > REC_HIST_RESET) { REC_HIST_RESET = reset; try { localStorage.setItem('br_rec_hist_reset', String(reset)); } catch (e) {} }
+    if (localChanged) { REC_HIST = out; recHistSave(true); }
+    if (so !== sig(rs) || reset !== (+rd.reset || 0)) await AnalyserDrive.pushRecHist({ v: 1, reset, s: out });
+    if (localChanged && recSinceT()) {
+      try { renderRecords(); } catch (e) {}
+      if (typeof window._sumRender === 'function' && (document.getElementById('_summary_modal') || document.getElementById('sz-sumbody'))) { try { window._sumRender(); } catch (e) {} }
+    }
+    return true;
+  })();
+  try { return await _recHistSyncBusy; } finally { _recHistSyncBusy = null; }
+}
 function recSinceT() { const t = REC_SINCE ? new Date(REC_SINCE + 'T00:00:00').getTime() : NaN; return isFinite(t) ? t : null; }
 function recSinceSrc(mode) {
   const m = mode === 'erg' ? 'erg' : 'water', t0 = recSinceT(), out = { dur: {} };
@@ -2269,7 +2341,7 @@ function purgeForeignRecords(files){
     return isFinite(t)&&stamps.some(s=>s.erg===(m==='erg')&&Math.abs(s.t-t)<=120000);
   };
   let n=0;
-  if((files||[]).length){let k=0;Object.keys(REC_HIST).forEach(id=>{if(!ids.has(id)){delete REC_HIST[id];k++;}});if(k)recHistSave();}
+  if((files||[]).length){let k=0;Object.keys(REC_HIST).forEach(id=>{if(!ids.has(id)){delete REC_HIST[id];k++;}});if(k)recHistSave(true);}
   Object.keys(RECORDS_DB.wb2||{}).forEach(b=>{const db=RECORDS_DB.wb2[b]||{};
     Object.keys(db).forEach(k=>{if(k==='dur')return;if(!own(db[k],'water')){delete db[k];n++;}});
     Object.keys(db.dur||{}).forEach(k=>{if(!own(db.dur[k],'water')){delete db.dur[k];n++;}});});
@@ -2374,6 +2446,7 @@ async function pullPrefsAndApply() {
   }
   try { codeHistFromPrefs(prefs.squadCodes); } catch {}
   try { if (recSinceFromPrefs(prefs)) renderRecords(); } catch {}
+  recHistSyncSoon(1500);
   if (prefs.records) {
     RECORDS_DB = mergeRecords(RECORDS_DB, prefs.records);
     try { localStorage.setItem('br_records', JSON.stringify(RECORDS_DB)); } catch {}
@@ -3698,7 +3771,7 @@ function updateRecords(gpsTrace, label, dateISO, fileId, mode, boat) {
   const durations=computeBestDurations(gpsTrace);
   let changed=false;
   const bt=(m==='water'&&recBoatOk(boat))?boat:null;
-  if (fileId) { REC_HIST[fileId]={m,d:dateISO||null,l:label||'',e:efforts,u:durations}; if (bt) REC_HIST[fileId].b=bt; recHistSave(); }
+  if (fileId) { REC_HIST[fileId]={m,d:dateISO||null,l:label||'',e:efforts,u:durations,at:Date.now()}; if (bt) REC_HIST[fileId].b=bt; recHistSave(); }
   const apply=T=>{
   Object.keys(efforts).forEach(d=>{
     const cur=T[d];
@@ -16969,6 +17042,7 @@ async function renderSummaryInto(body){
   }).catch(()=>{});
   AnalyserDrive.pullPrefs().then(cur=>{
     if(cur&&_alive()&&recSinceFromPrefs(cur)){try{renderRecords();}catch{}render();}
+    recHistSyncSoon(500);
     if(!cur||!cur.records||!_alive())return;
     const before=JSON.stringify(RECORDS_DB);
     RECORDS_DB=mergeRecords(RECORDS_DB,cur.records);
@@ -17030,7 +17104,7 @@ async function renderSummaryInto(body){
     if(resetBtn) resetBtn.onclick=()=>{
       if(!confirm('Reset all Personal Bests? Re-scan to restore.'))return;
       RECORDS_DB={water:{dur:{}},erg:{dur:{}},gen:Date.now(),excl:{...(RECORDS_DB.excl||{})}};
-      REC_HIST={};recHistSave();
+      REC_HIST={};REC_HIST_RESET=Date.now();try{localStorage.setItem('br_rec_hist_reset',String(REC_HIST_RESET));}catch{}recHistSave();
       try{localStorage.setItem('br_records',JSON.stringify(RECORDS_DB));}catch{}
       if(AnalyserDrive.isSignedIn())AnalyserDrive.pushPrefs({records:RECORDS_DB}).catch(()=>{});
       toast('Personal Bests reset');
