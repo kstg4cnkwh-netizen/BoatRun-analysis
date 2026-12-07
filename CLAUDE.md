@@ -72,7 +72,9 @@ competitive masters sculler. He has basic coding skills.
 
 ## Plans and gating (Basic = free, Pro = paid)
 - Free: recording (time-capped), pace/rate/DPS/HR, Drive saving, all exports, Viewer,
-  coaching a squad, joining a squad (position only).
+  joining a squad (position only).
+- Coaching is fully free: every coach feature, including filming and saving coach videos and
+  sending instant replays. Receiving a coach replay needs Pro (on the rower's phone).
 - Pro: full metrics, stroke curve, templates, workouts, sectors, navigation lines, race plans,
   Garmin, Strava / intervals.icu sync, calendar, sending sessions and live data to a coach,
   saving videos, Analyser multi-session compare and video overlay.
