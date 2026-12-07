@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_65">
+<meta name="br-build" content="Analyser_261207_66">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18975,7 +18975,8 @@ function anWellBtnHtml(){const done=!!(WELLNESS[_dayKey(Date.now())]);return '<b
 function anWellBtnRefresh(){const b=document.getElementById('sz-checkin');if(b)b.outerHTML=anWellBtnHtml();}
 function anWellSrcName(s){return s==='garmin'?'Garmin':s==='icu'?'intervals.icu':s==='health'?'Apple Health / Health Connect':'your watch';}
 /* latest weight on or before a day (kg), from the check-ins */
-function anWeightOn(dayK){const ks=Object.keys(WELLNESS).filter(k=>k<=dayK&&WELLNESS[k]&&WELLNESS[k].wt>0).sort();return ks.length?+WELLNESS[ks[ks.length-1]].wt:null;}
+/* 7 Dec: sessions from before your first weigh-in use that first weight - otherwise W/kg was empty for everything older than the day you started entering it */
+function anWeightOn(dayK){const ks=Object.keys(WELLNESS).filter(k=>WELLNESS[k]&&WELLNESS[k].wt>0).sort();if(!ks.length)return null;const before=ks.filter(k=>k<=dayK);return +WELLNESS[before.length?before[before.length-1]:ks[0]].wt;}
 function anWellOpen(day){
   document.getElementById('an-well')?.remove();
   const today=_dayKey(Date.now()),k=(typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=today)?day:today,cur=WELLNESS[k]||{},st={sleep:+cur.sleep||0,sore:+cur.sore||0,energy:+cur.energy||0},auto={...(cur.auto||{})};
