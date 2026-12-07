@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_76">
+<meta name="br-build" content="Analyser_261207_77">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -5022,6 +5022,31 @@ function secSaveTarget(id,mode,ms){
   pushSecTargets().then(ok=>{if(!ok&&AnalyserDrive.isSignedIn())toast('Target saved here \u2014 Drive update failed');});
   secRefreshViews();
 }
+/* 7 Dec: PAST ROW target, as on the phone: {mode:'row', ms, at, date, tr}. The row is
+   rebuilt from that session's GPS so the phone races it metre by metre. */
+function secResTA(r){return r.startT>1e12?r.startT:((Date.parse(r.date)||0)+(r.startT||0));}
+async function secSetTargetRowA(id,r){
+  const sec=SECTORS_DB.find(x=>x.id===id&&!x.deleted);if(!sec||!r||!(r.timeMs>0))return;
+  const at=secResTA(r);
+  SEC_TARGETS[id]={mode:'row',ms:r.timeMs,at,date:r.date||new Date(at).toISOString(),tr:null,t:Date.now()};
+  try{localStorage.setItem('br_sec_targets',JSON.stringify(SEC_TARGETS));}catch(e){}
+  secRefreshViews();
+  toast('Target: '+fmtRecordDate(SEC_TARGETS[id].date)+' '+fmtRecordTime(r.timeMs));
+  try{
+    if(r.fileId&&AnalyserDrive.isSignedIn()){
+      const raw=await AnalyserDrive.fetchSession(r.fileId);
+      const g=(sessionToAnalyserFmt(raw).gpsTrace)||[];
+      const hit=scanTraceForSector(sec,g).find(x=>Math.abs(x.startT-at)<3000);
+      let tr=hit&&hit.trace;
+      if(tr&&tr.length>1){
+        if(tr.length>300){const k=Math.ceil(tr.length/300);tr=tr.filter((p,i)=>i%k===0||i===tr.length-1);}
+        const cur=SEC_TARGETS[id];
+        if(cur&&cur.mode==='row'&&cur.at===at){cur.tr=tr;try{localStorage.setItem('br_sec_targets',JSON.stringify(SEC_TARGETS));}catch(e){}secRefreshViews();}
+      }
+    }
+  }catch(e){}
+  pushSecTargets().then(ok=>{if(!ok&&AnalyserDrive.isSignedIn())toast('Target saved here \u2014 Drive update failed');});
+}
 function secRefreshViews(){
   try{renderStartSectors();}catch(e){}
   try{renderStartNav();}catch(e){}
@@ -5557,9 +5582,12 @@ window.openSectorDetail=function(id,fromList){
       h+='<div style="'+card+'padding:12px 14px;margin-bottom:10px;">'
         +'<div style="font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;">TARGET</div>'
         +'<div style="display:flex;gap:2px;background:var(--s3);border-radius:9px;padding:2px;margin-bottom:8px;">'
-        +'<button data-tmode="pb" style="'+seg(!plan&&!pace&&!row)+'" title="Your actual PB row, metre by metre">PB ROW</button><button data-tmode="pbpace" style="'+seg(pace)+'" title="Even pace finishing in your PB time">PB PACE</button><button data-tmode="plan" style="'+seg(plan)+'" title="Even pace finishing in the time you set">SET TIME</button></div>'
-        +(plan?'':'<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">'+(row?'Target: your row on '+(tc.date?new Date(tc.date).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'a past day')+' ('+fmtRecordTime(tc.ms)+'). Change it on the phone (sector card, YOUR TIMES), or pick another target here.':!b?'No PB yet.':pace?'The phone shows metres ahead or behind a boat at even pace finishing in your PB time.':'The phone shows metres ahead or behind your actual PB row, metre by metre.')+'</div>');
-      if(plan){
+        +'<button data-tmode="pb" style="'+seg(!plan&&!pace&&!row)+'" title="Your actual PB row, metre by metre">PB ROW</button><button data-tmode="pbpace" style="'+seg(pace)+'" title="Even pace finishing in your PB time">PB PACE</button><button data-tmode="row" style="'+seg(row)+'" title="One of your past times on this sector - pick it in Your times">PAST ROW</button><button data-tmode="plan" style="'+seg(plan)+'" title="Even pace finishing in the time you set">SET TIME</button></div>'
+        +(plan||row?'':'<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">'+(!b?'No PB yet.':pace?'The phone shows metres ahead or behind a boat at even pace finishing in your PB time.':'The phone shows metres ahead or behind your actual PB row, metre by metre.')+'</div>');
+      /* 7 Dec: PAST ROW, as on the phone - one of your own times, picked in Your times below */
+      if(row){
+        h+='<div style="font-size:18px;font-weight:800;color:#1a5276;">'+fmtRecordDate(tc.date||new Date(tc.at||0).toISOString())+' \u00b7 '+fmtRecordTime(tc.ms)+' <span style="font-size:14px;font-weight:600;color:var(--text);">'+fmtPaceU(sectorPace(tc.ms,s.distance))+' '+paceULabel()+'</span></div>';
+      } else if(plan){
         const ms=tc.ms>0?tc.ms:(b?b.timeMs:0), t0=Math.round(ms/1000),hh=Math.floor(t0/3600),mm=Math.floor(t0%3600/60),ss=t0%60;
         const none=!(t0>0);   /* 3 Dec: no time yet -> grey h : mm : ss placeholders */
         const opt=(n,sel,pad,ph)=>{let o=none?'<option value="" selected disabled hidden>'+ph+'</option>':'';for(let k=0;k<n;k++)o+='<option value="'+k+'"'+(!none&&k===sel?' selected':'')+' style="color:var(--text);">'+(pad?String(k).padStart(2,'0'):k)+'</option>';return o;};
@@ -5573,18 +5601,21 @@ window.openSectorDetail=function(id,fromList){
       } else {
         h+='<div style="font-size:14px;color:var(--text);">'+(b?fmtRecordTime(b.timeMs)+' \u00b7 '+fmtPaceU(sectorPace(b.timeMs,s.distance))+' '+paceULabel():'')+'</div>';
       }
-      h+='<div style="font-size:11px;color:var(--muted);margin-top:6px;">'+(plan?(tc.ms>0?'':'Enter a time. ')+'Live sector shows metres ahead or behind a boat at constant pace.':(b?'Live sector shows metres ahead or behind your PB row.':'No PB yet.'))+'</div></div>';}
+      h+='<div style="font-size:11px;color:var(--muted);margin-top:6px;">'+(row?'Live sector shows metres ahead or behind this row'+(tc.tr&&tc.tr.length>1?', metre by metre.':' at even pace.')+' Tap \u25ce in Your times to pick another.':plan?(tc.ms>0?'':'Enter a time. ')+'Live sector shows metres ahead or behind a boat at constant pace.':(b?'Live sector shows metres ahead or behind your PB row.':'No PB yet.'))+'</div></div>';}
     if(res.length){
       const td='padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:12px;';
-      h+='<div style="'+card+'padding:8px 10px;"><div class="twrap" style="max-height:none;"><table style="width:100%;"><thead><tr><th style="text-align:left;">Date</th><th>Time</th><th>Pace</th><th>Rate</th></tr></thead><tbody>';
+      h+='<div style="'+card+'padding:8px 10px;"><div class="twrap" style="max-height:none;"><table style="width:100%;"><thead><tr><th style="text-align:left;">Date</th><th>Time</th><th>Pace</th><th>Rate</th><th>Target</th></tr></thead><tbody>';
+      const tcR=SEC_TARGETS[id]||{};
       res.forEach((r,i)=>{
+        const isTg=tcR.mode==='row'&&Math.abs(secResTA(r)-(tcR.at||0))<3000;
         const isPB=b&&((b.key&&r.key===b.key)||Math.abs(b.timeMs-r.timeMs)<50);
         const dt=fmtRecordDate(r.date);
         h+='<tr'+(isPB?' style="background:rgba(46,224,106,.12);"':'')+'>'
           +'<td style="'+td+'text-align:left;">'+(r.fileId?'<a href="#" data-res="'+i+'" style="color:#1a5276;font-weight:700;text-decoration:none;">'+dt+'</a>':'<span style="color:#1a5276;">'+dt+'</span>')+'</td>'
           +'<td style="'+td+'">'+fmtRecordTime(r.timeMs)+(isPB?' <span style="color:#1b7a34;font-weight:800;">PB</span>':'')+'</td>'
           +'<td style="'+td+'">'+fmtPaceU(sectorPace(r.timeMs,s.distance))+'</td>'
-          +'<td style="'+td+'">'+(r.rate!=null?Number(r.rate).toFixed(1):'--')+'</td></tr>';
+          +'<td style="'+td+'">'+(r.rate!=null?Number(r.rate).toFixed(1):'--')+'</td>'
+          +'<td style="'+td+'"><button data-tgt="'+i+'" title="Race this row" style="font-size:12px;font-weight:800;padding:3px 8px;border-radius:7px;cursor:pointer;border:1px solid '+(isTg?'#1a5276':'var(--border)')+';background:'+(isTg?'#1a5276':'transparent')+';color:'+(isTg?'#fff':'#1a5276')+';">'+(isTg?'\u2713':'\u25ce')+'</button></td></tr>';
       });
       h+='</tbody></table></div></div>';
     }
@@ -5607,11 +5638,14 @@ window.openSectorDetail=function(id,fromList){
         else if(a==='delete'){window.deleteSector(id);if(!SECTORS_DB.some(x=>x.id===id&&!x.deleted)){close();secRefreshViews();}}
       };
     });
+    panel.querySelectorAll('[data-tgt]').forEach(el=>{el.onclick=()=>{const r=res[+el.dataset.tgt];if(r)secSetTargetRowA(id,r);};});
     panel.querySelectorAll('[data-tmode]').forEach(el=>{
       el.onclick=()=>{
         const m=el.dataset.tmode, cur=SEC_TARGETS[id]||{};
+        if(m==='row'){if(!res.length){toast('No past times on this sector yet');return;}secSetTargetRowA(id,(cur.mode==='row'&&res.find(r=>Math.abs(secResTA(r)-(cur.at||0))<3000))||res[0]);return;}
         let ms=cur.ms>0?cur.ms:0;
         if(m==='plan'&&!(ms>0)&&s.best&&s.best.timeMs>0)ms=Math.round(s.best.timeMs/1000)*1000;
+        if(m==='plan'&&cur.mode!=='plan'&&ms>0)ms=Math.round(ms/1000)*1000;
         secSaveTarget(id,m,ms);
       };
     });
