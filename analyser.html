@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_72">
+<meta name="br-build" content="Analyser_261207_73">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1696,7 +1696,10 @@ const AnalyserDrive = {
     const { name: curName } = await mResp.json();
     const name = trimRename(curName, content);
     const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(name !== curName ? { name } : {})], {type:'application/json'}));
+    /* the sid tag lets Metrics find the file once its name shows the new distance */
+    const md = content.id ? { appProperties: { sid: String(content.id) } } : {};
+    if (name !== curName) md.name = name;
+    form.append('metadata', new Blob([JSON.stringify(md)], {type:'application/json'}));
     form.append('file', new Blob([JSON.stringify(content)], {type:'application/json'}));
     const r = await this._api(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`, {
       method: 'PATCH', body: form
