@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_78">
+<meta name="br-build" content="Analyser_261207_79">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4128,6 +4128,8 @@ function secResSame(a,b){
   if(!a||!b)return false;
   const ta=secResAbs(a), tb=secResAbs(b);
   if(ta>1e12&&tb>1e12&&Math.abs(ta-tb)<3000)return true;
+  /* 7 Dec: same finish = the same row, timed from a different start (standing starts) */
+  if(a.endT>1e12&&b.endT>1e12&&Math.abs(a.endT-b.endT)<3000&&(!a.fileId||!b.fileId||a.fileId===b.fileId))return true;
   const da=secResDay(a), db=secResDay(b);
   return (da===db||!da||!db)&&Math.abs((a.timeMs||0)-(b.timeMs||0))<=250;
 }
@@ -4137,11 +4139,17 @@ function sectorDedupe(sec){
   sec.results.forEach(r=>{
     if(!r||!(r.timeMs>0))return;
     const i=out.findIndex(x=>secResSame(x,r));
-    if(i>=0){if(r.timeMs<out[i].timeMs||(!out[i].fileId&&r.fileId&&Math.abs(r.timeMs-out[i].timeMs)<300))out[i]=r;return;}
+    if(i>=0){const sa=+out[i].sv||0,sb=+r.sv||0;   /* 7 Dec: a newer scan (standing starts) wins over the old time */
+      if(sb>sa||(sb===sa&&(r.timeMs<out[i].timeMs||(!out[i].fileId&&r.fileId&&Math.abs(r.timeMs-out[i].timeMs)<300))))out[i]=r;return;}
     out.push(r);
   });
-  const ch=out.length!==sec.results.length;
+  let ch=out.length!==sec.results.length;
   sec.results=out;
+  /* the PB must be one of the times kept */
+  const b=sec.best;
+  if(b&&b.timeMs>0&&out.length&&!out.some(r=>Math.abs(r.timeMs-b.timeMs)<50&&(!(b.endT>1e12)||!(r.endT>1e12)||Math.abs(r.endT-b.endT)<3000))){
+    const f=out.slice().sort((p,q)=>p.timeMs-q.timeMs)[0];sec.best={...f};ch=true;
+  }
   return ch;
 }
 function sectorPickBest(a,b){if(!a)return b||null;if(!b)return a;return b.timeMs<a.timeMs?b:a;}
@@ -4324,10 +4332,10 @@ function updateSectorsFromData(d,label,fileId,onlyId){
     if(sec.deleted||(onlyId&&sec.id!==onlyId))return;
     scanTraceForSector(sec,d.gpsTrace,null,d.strokes).forEach(h=>{
       const key=(fileId||label||'local')+'|'+Math.round(h.startT);
-      const r={key,fileId:fileId||null,label:label||'',date:dateISO,startT:h.startT,endT:h.endT,timeMs:h.timeMs,rate:sectorAvgRate(d.strokes,h.startT,h.endT)};
+      const r={key,fileId:fileId||null,label:label||'',date:dateISO,startT:h.startT,endT:h.endT,timeMs:h.timeMs,rate:sectorAvgRate(d.strokes,h.startT,h.endT),sv:2};
       sec.results=sec.results||[];
       /* 7 Dec: the same row found before with the old start (line crossing) - same session and finish: replace it */
-      const oi=fileId?sec.results.findIndex(x=>x&&x.fileId===fileId&&x.key!==key&&x.endT>1e12&&Math.abs(x.endT-h.endT)<3000&&Math.abs(x.timeMs-h.timeMs)>250):-1;
+      const oi=fileId?sec.results.findIndex(x=>x&&x.fileId===fileId&&x.endT>1e12&&Math.abs(x.endT-h.endT)<3000&&(x.key!==key||!x.sv)&&(Math.abs(x.timeMs-h.timeMs)>250||!x.sv)):-1;
       if(oi>=0){const old=sec.results[oi];sec.results[oi]=r;changed=true;
         if(sec.best&&(sec.best.key===old.key||(sec.best.fileId===fileId&&Math.abs((sec.best.endT||0)-h.endT)<3000))){
           const f=sec.results.filter(x=>x&&x.timeMs>0).sort((a,b)=>a.timeMs-b.timeMs)[0];
@@ -4337,6 +4345,7 @@ function updateSectorsFromData(d,label,fileId,onlyId){
       else if(!sec.results.some(x=>x.key===key||secResSame(x,r))){sec.results.push(r);changed=true;}
       if(!sec.best||h.timeMs<sec.best.timeMs){sec.best={...r,trace:h.trace};changed=true;}
     });
+    if(sectorDedupe(sec))changed=true;
   });
   if(changed)saveSectors();
   return changed;
