@@ -289,6 +289,15 @@ h2.section-h{font-family:'Space Grotesk',sans-serif;font-size:clamp(26px,3.4vw,3
 .vid-pair{display:flex;gap:14px;justify-content:center;}
 .vid{flex:1;max-width:280px;margin:0;}
 .vid video{display:block;width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:16px;border:1px solid rgba(255,255,255,.12);background:#101E3E;box-shadow:0 18px 40px rgba(0,0,0,.35);}
+.h2h-top{max-width:720px;margin-bottom:34px;}.h2h-top .section-p{max-width:none;}
+.vid-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;}
+.vcard h3{font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;margin:18px 0 8px;color:var(--ink);}
+.vcard p{font-size:14.5px;line-height:1.55;color:var(--ink-dim);}
+.vcard .vid{max-width:none;}
+.vcard.wide{grid-column:1/-1;display:grid;grid-template-columns:1.5fr 1fr;gap:32px;align-items:center;margin-top:12px;}
+.vcard.wide .vid video{aspect-ratio:16/9;}
+.vcard.wide h3{margin-top:0;}
+@media(max-width:860px){.vid-grid{grid-template-columns:1fr;max-width:420px;margin:0 auto;}.vcard.wide{grid-template-columns:1fr;gap:0;}.vcard.wide h3{margin-top:18px;}}
 .vid figcaption{font-family:'Roboto Mono',monospace;font-size:11px;letter-spacing:.06em;color:var(--ink-faint);text-align:center;margin-top:10px;}
 .int-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;}
 @media(max-width:1000px){.int-grid{grid-template-columns:repeat(2,1fr);}}
@@ -358,11 +367,11 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
       <a href="#rowers">Rowers</a>
       <a href="#courses">Sectors</a>
       <a href="#lanes">Lanes &amp; Hazards</a>
+      <a href="#head-to-head">Head to Head</a>
       <a href="#planning">Planning</a>
       <a href="#erg">Erg</a>
       <a href="#coaches">Coaches</a>
       <a href="#analysis">Analyser</a>
-      <a href="#head-to-head">Head to Head</a>
       <a href="#pricing">Plans</a>
       <span class="navpages">
         <a href="./quickstart.html">Quick Start</a>
@@ -383,12 +392,12 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
     <a href="#rowers">Rowers</a>
     <a href="#courses">Sectors &amp; Courses</a>
     <a href="#lanes">Lanes, Dividers &amp; Hazards</a>
+    <a href="#head-to-head">Head to Head &amp; Videos</a>
     <a href="#planning">Season Planning</a>
     <a href="#load">Training Load</a>
     <a href="#erg">Erg &amp; Squad Erg</a>
     <a href="#coaches">Coaches &mdash; free</a>
     <a href="#analysis">Web Analyser</a>
-    <a href="#head-to-head">Head to Head</a>
     <a href="#trends">Trends &amp; Personal Bests</a>
     <a href="#integrations">Partner Integrations</a>
     <a href="#spectator">Spectator</a>
@@ -520,6 +529,45 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
     <div class="fr-media">
       <div class="shot">
         <img src="screenshot-hazards.png" alt="BoatRun live map with lanes, dividers and a hazard warning">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HEAD TO HEAD & VIDEOS (8 Dec: moved above Planning, one example of each video) -->
+<section id="head-to-head" class="on-navy" style="background:var(--navy);color:var(--ink);">
+  <div class="wrap">
+    <div class="h2h-top">
+      <span class="eyebrow" style="color:var(--teal);border-color:rgba(47,211,198,.35);background:rgba(47,211,198,.1);">Head to Head &amp; Videos</span>
+      <h2 class="section-h">Race Anyone, Any Day</h2>
+      <p class="section-p">Line up any sessions on the same water &mdash; your heat against your final, this week against last month, or your whole squad on regatta day &mdash; and watch them race again, stroke by stroke. Then save it as a video to share. Every video below was made in BoatRun.</p>
+    </div>
+    <div class="vid-grid">
+      <div class="vcard">
+        <figure class="vid"><video src="video-h2h.mp4" poster="video-h2h.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Head to head video of four scullers over a 5000 m time trial"></video><figcaption>Nepean TT &middot; 5000 m &middot; four boats</figcaption></figure>
+        <h3>Head to Head</h3>
+        <p>Race any sessions over a saved sector or a stretch you pick on the map. Here one sculler's two time trials, two months apart, race two squad mates over 5 km. The leaderboard shows the gap, metres to go, pace, rate, distance per stroke and heart rate, and the finish card gives the result with a &ldquo;Race me&rdquo; code.</p>
+      </div>
+      <div class="vcard">
+        <figure class="vid"><video src="video-race.mp4" poster="video-race.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Race plan video of a sculler against an even-pace boat over 2240 m"></video><figcaption>Bustle &middot; 2240 m &middot; against the plan</figcaption></figure>
+        <h3>Race the Plan</h3>
+        <p>Row against your race plan. The white boat holds dead even pace for the 9:55 target, and the split table builds up every 500 m: pace, rate, and seconds up or down on the plan, green ahead and red behind. You see exactly where the race was won or lost.</p>
+      </div>
+      <div class="vcard">
+        <figure class="vid"><video src="video-replay.mp4" poster="video-replay.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Session replay video of an 8.1 km row on the Yarra River"></video><figcaption>Yarra River &middot; 8.1 km &middot; 256&times; speed</figcaption></figure>
+        <h3>Session Replay</h3>
+        <p>A whole session in a few seconds. The track colours in as you go, green for faster and red for slower, with pace, rate, distance and time ticking over and the pace trace for the session underneath. A long steady row becomes a 12 second clip.</p>
+      </div>
+      <div class="vcard wide">
+        <figure class="vid"><video src="video-overlay.mp4" poster="video-overlay.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Video of a single sculler with pace, rate, catch timing and stroke curve overlaid"></video><figcaption>Single scull &middot; 16 Oct &middot; numbers on your footage</figcaption></figure>
+        <div>
+          <h3>Video Overlay</h3>
+          <p>Film your row from the bank, a launch or the boat, and BoatRun lays your numbers over the footage, in sync stroke by stroke: pace, rate, catch timing and the live stroke curve against your reference curve. Watch the technique and the data together.</p>
+          <ul class="checklist">
+            <li>Add sessions from your squad, your Google Drive, or FIT, TCX, GPX and CSV files from any rowing computer or watch</li>
+            <li>Replay at any speed, then save: zoomed or overview, landscape or portrait for social</li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>
@@ -657,29 +705,6 @@ footer{background:var(--navy);color:var(--ink-faint);border-top:1px solid rgba(2
     </div>
     <div class="fr-media">
       <div class="shot"><img src="screenshot-analyser-sessions.jpg" alt="BoatRun Analyser sessions list with focus metrics" loading="lazy"></div>
-    </div>
-  </div>
-</section>
-
-<!-- HEAD TO HEAD -->
-<section id="head-to-head" class="on-navy" style="background:var(--navy);color:var(--ink);">
-  <div class="wrap feature-row">
-    <div>
-      <span class="eyebrow" style="color:var(--teal);border-color:rgba(47,211,198,.35);background:rgba(47,211,198,.1);">Head to Head</span>
-      <h2 class="section-h">Race Anyone, Any Day</h2>
-      <p class="section-p">Line up any sessions on the same water &mdash; your heat against your final, this week against last month, or your whole squad on regatta day &mdash; and watch them race again, stroke by stroke.</p>
-      <ul class="checklist">
-        <li>Add sessions from your squad, your Google Drive, or FIT, TCX, GPX and CSV files from any rowing computer or watch</li>
-        <li>Pick a stretch on the map or a saved sector &mdash; 380 m sprint or 5 km head race</li>
-        <li>Live leaderboard with gap, distance to go, pace, rate, distance per stroke and heart rate</li>
-        <li>Replay at any speed, then save as a video: zoomed or overview, landscape or portrait for social</li>
-      </ul>
-    </div>
-    <div class="fr-media">
-      <div class="vid-pair">
-        <figure class="vid"><video src="h2h-380m.mp4" poster="h2h-380m.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Head to head replay of seven boats over 380 m"></video><figcaption>380 m &middot; seven crews, regatta day</figcaption></figure>
-        <figure class="vid"><video src="h2h-5000m.mp4" poster="h2h-5000m.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Head to head replay of two scullers over 5000 m"></video><figcaption>5000 m &middot; two scullers, two days</figcaption></figure>
-      </div>
     </div>
   </div>
 </section>
