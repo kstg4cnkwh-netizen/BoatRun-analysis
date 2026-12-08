@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261207_80">
+<meta name="br-build" content="Analyser_261208_81">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -4239,11 +4239,13 @@ function sectorProject(ref,x,y,hintD){
 function sectorStandStart(pts,i,g,tCross,tFin,strokes){
   const along=p=>(p.x-g.x)*g.ux+(p.y-g.y)*g.uy;
   let k=i;while(k>1&&pts[k-1].t>tCross-120000)k--;
-  let still=null;
+  /* 8 Dec: stopped means under 0.5 m/s for 3 s or more. A spin turn before a rolling
+     start (Nepean TT: 0.95 m/s, 85 m below the line) was taken as a standing start, 30 s early. */
+  let still=null,s0=null;
   for(let m=Math.max(1,k);m<pts.length&&pts[m].t<tFin;m++){
     const a=pts[m-1],b=pts[m],dt=(b.t-a.t)/1000;if(!(dt>0))continue;
     const al=along(b);if(al>60)break;
-    if(Math.hypot(b.x-a.x,b.y-a.y)/dt<1.0&&al>=-100&&al<=50)still=b.t;
+    if(Math.hypot(b.x-a.x,b.y-a.y)/dt<0.5&&al>=-100&&al<=50){if(s0==null)s0=a.t;if(b.t-s0>=3000)still=b.t;}else s0=null;
   }
   if(still==null)return null;
   let t0=still;
@@ -4332,7 +4334,7 @@ function updateSectorsFromData(d,label,fileId,onlyId){
     if(sec.deleted||(onlyId&&sec.id!==onlyId))return;
     scanTraceForSector(sec,d.gpsTrace,null,d.strokes).forEach(h=>{
       const key=(fileId||label||'local')+'|'+Math.round(h.startT);
-      const r={key,fileId:fileId||null,label:label||'',date:dateISO,startT:h.startT,endT:h.endT,timeMs:h.timeMs,rate:sectorAvgRate(d.strokes,h.startT,h.endT),sv:2};
+      const r={key,fileId:fileId||null,label:label||'',date:dateISO,startT:h.startT,endT:h.endT,timeMs:h.timeMs,rate:sectorAvgRate(d.strokes,h.startT,h.endT),sv:3};
       sec.results=sec.results||[];
       /* 7 Dec: the same row found before with the old start (line crossing) - same session and finish: replace it */
       const oi=fileId?sec.results.findIndex(x=>x&&x.fileId===fileId&&x.endT>1e12&&Math.abs(x.endT-h.endT)<3000&&(x.key!==key||!x.sv)&&(Math.abs(x.timeMs-h.timeMs)>250||!x.sv)):-1;
@@ -4649,8 +4651,8 @@ function sessCouldHit(bb,sec){
   if(bb===0)return false;if(!bb)return true;
   try{const st=sectorLatLon(sec.ref[0][0],sec.ref[0][1],sec.origin),m=0.02;return st[0]>=bb[0]-m&&st[0]<=bb[2]+m&&st[1]>=bb[1]-m*1.3&&st[1]<=bb[3]+m*1.3;}catch(e){return true;}
 }
-/* a sector's scan record resets when its line changes */
-function secScanSig(s){return String(s.rev||0)+'|'+Math.round(+s.distance||0)+'|'+(Array.isArray(s.ref)?s.ref.length:0);}
+/* a sector's scan record resets when its line changes (8 Dec: or the timing rule - r3) */
+function secScanSig(s){return 'r3|'+String(s.rev||0)+'|'+Math.round(+s.distance||0)+'|'+(Array.isArray(s.ref)?s.ref.length:0);}
 function secScannedGet(){try{return JSON.parse(localStorage.getItem(SEC_SCANNED_LS)||'{}')||{};}catch(e){return {};}}
 function secScannedSave(M){try{localStorage.setItem(SEC_SCANNED_LS,JSON.stringify(M));}catch(e){}}
 function secScannedSet(M,s){const k=secScanSig(s);if(!M[s.id]||M[s.id].k!==k)M[s.id]={k,f:{}};return M[s.id].f;}
