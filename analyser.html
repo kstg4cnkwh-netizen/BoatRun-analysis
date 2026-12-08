@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261208_82">
+<meta name="br-build" content="Analyser_261208_83">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11880,9 +11880,9 @@ function drawCurvePanel(){
     ctx.fillStyle=C.gridLb;ctx.font='12px -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif';ctx.textAlign='right';
     ctx.fillText(FORCE?(Math.round(g)+(gi===_gs.length-1?' N':'')):g.toFixed(1),PL-5,y+4);
   });}
-  if(yMin<0&&yMax>0){
-    ctx.strokeStyle=C.frameLn;ctx.lineWidth=1.5;
-    ctx.beginPath();ctx.moveTo(PL,toY(0));ctx.lineTo(PL+pw,toY(0));ctx.stroke();
+  if(yMin<0&&yMax>0){   /* 8 Dec: thicker zero line, same as Metrics */
+    ctx.strokeStyle=C.text;ctx.globalAlpha=0.6;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(PL,toY(0));ctx.lineTo(PL+pw,toY(0));ctx.stroke();ctx.globalAlpha=1;
   }
   ctx.save();ctx.translate(11,accelTop+ph1/2);ctx.rotate(-Math.PI/2);
   ctx.fillStyle=C.muted;ctx.font='11px -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif';ctx.textAlign='center';
@@ -11916,13 +11916,8 @@ function drawCurvePanel(){
       }
     });
 
-    // Accel fill
+    /* 8 Dec: no shading under the curves */
     ctx.save();ctx.beginPath();ctx.rect(PL,accelTop,pw,ph1);ctx.clip();
-    const y0=clamp(toY(0),accelTop,accelTop+ph1);
-    ctx.beginPath();ctx.moveTo(toPx(0),y0);
-    for(let i=0;i<CURVE_POINTS;i++)ctx.lineTo(toPx(i*step),toY(c.accelRot[i]));
-    ctx.lineTo(toPx((CURVE_POINTS-1)*step),y0);ctx.closePath();
-    ctx.fillStyle=c.color+'28';ctx.fill();
 
     // Accel line
     ctx.beginPath();
