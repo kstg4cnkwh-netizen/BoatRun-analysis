@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261210_88">
+<meta name="br-build" content="Analyser_261210_89">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14709,9 +14709,9 @@ async function showStartup(){
         return [p.name,st.name,csName(st.name||p.name,st.sd||st.sq||p.squadCode,/_ERG(?:_|\.)/.test(f.name),st.start||p.ts),st.sd,p.squadCode,'squad'].concat((st.r||[]).map(r=>r.name)).filter(Boolean).join(' ').toLowerCase().includes(q);
       });
       /* Squad sessions that belong to no coach session stand on their own, under
-         Squad only. Your own uploads are left out: they are already in your list. */
+         All and Squad. Your own uploads are left out: they are already in your list. */
       const _myUid=(AnalyserAuth.user&&AnalyserAuth.user.uid)||'';
-      const sqLoose=(_sqHide||modeFilter!=='squad')?[]:[].concat(...Object.keys(sqBy).map(c=>(sqBy[c]||[]).map(m=>({c,m}))))
+      const sqLoose=_sqHide?[]:[].concat(...Object.keys(sqBy).map(c=>(sqBy[c]||[]).map(m=>({c,m}))))
         .filter(x=>rowSel.sq.indexOf(x.c)>=0&&!csUsed.has(x.c+'|'+x.m.id)&&!(_myUid&&x.m.uid===_myUid))
         .filter(x=>!q||[x.m.rower,x.m.name,x.c,'squad'].filter(Boolean).join(' ').toLowerCase().includes(q));
       {const c=document.getElementById('sz-count'),n=shown.length+csShown.length+sqLoose.length,tot=fileList.length+csFiles.length;if(c)c.textContent=n+(n>tot?'':n!==tot?' of '+tot:'');}
