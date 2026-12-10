@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261208_84">
+<meta name="br-build" content="Analyser_261210_85">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8569,6 +8569,40 @@ function showSquadPicker(code, metas, desc) {
    The interval tables live in the file forever. The full sessions live in the
    squad cloud and are pruned after 21 days, so an athlete link can go dead
    while the table it sits under stays intact. That is intended. */
+/* 10 Dec: squad sessions (CoachSess_ files) are listed with your own sessions,
+   as in the Metrics log. Athletes, distance and the longest piece are inside
+   the file, so each file is read once and a small summary kept here. */
+const CS_STUB_KEY='_ad_cs_stubs';
+function csStubs(){try{return JSON.parse(localStorage.getItem(CS_STUB_KEY)||'{}')||{};}catch(e){return {};}}
+let _csFillBusy=false;
+async function csFillStubs(files,onDone){
+  if(_csFillBusy||!files)return;_csFillBusy=true;
+  const st=csStubs();let n=0;
+  try{
+    for(const f of files){
+      if(st[f.id])continue;
+      try{
+        const file=await AnalyserDrive.fetchSession(f.id);
+        if(!file||file.type!=='BoatRunCoachSession'){st[f.id]={bad:1};continue;}
+        const ro=file.roster||[];
+        st[f.id]={ath:ro.length,dist:ro.reduce((a,r)=>a+(+r.dist||0),0),el:ro.reduce((a,r)=>Math.max(a,+r.elapsed||0),0),start:+file.start||0,name:String(file.sessName||'').slice(0,80)};
+        n++;
+      }catch(e){const m=(e&&e.message)||'';if(m.indexOf('Not signed in')>=0||m.indexOf('Session expired')>=0)break;}
+    }
+    const ids=new Set(files.map(f=>f.id));Object.keys(st).forEach(k=>{if(!ids.has(k))delete st[k];});
+    try{localStorage.setItem(CS_STUB_KEY,JSON.stringify(st));}catch(e){}
+  }finally{_csFillBusy=false;}
+  if(n&&onDone)onDone();
+}
+async function csOpenFile(f,el){
+  if(el){el.style.opacity='.5';el.style.pointerEvents='none';}
+  try{
+    const file=await AnalyserDrive.fetchSession(f.id);
+    if(!file||file.type!=='BoatRunCoachSession')throw new Error('Not a squad session file');
+    showCoachSessionView(file,f.id);
+  }catch(e){if(!driveAuthExpired(e))toast('Load failed: '+e.message);}
+  if(el){el.style.opacity='';el.style.pointerEvents='';}
+}
 function coachParseFn(name){
   const d=name.match(/CoachSess_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/);
   const sq=name.match(/_SQ([A-Z0-9]{1,8})/);
@@ -14237,7 +14271,7 @@ async function showStartup(){
     <div class="sz-rowacts prc-row">
       <!-- 6 Dec: Head to Head removed - made in the BoatRun app -->
       <div class="sz-actgrp"><div class="sz-actlbl">Open a session</div><div class="sz-actbtns brpill-row">
-        <button class="dzbtn dzbtn-sec" id="sz-coach"><img src="icons/Import.svg"><span>Coach Sessions</span></button>
+        <!-- 10 Dec: Coach Sessions button gone - squad sessions are in the Sessions list under Squad, like the Metrics log -->
         <button class="dzbtn dzbtn-sec" id="sz-squad"><img src="icons/Squad.svg"><span>From Squad</span></button>
         <button class="dzbtn dzbtn-sec" id="sz-openfile"><img src="icons/Open.svg"><span>Open file</span></button>
       </div></div>
@@ -14327,7 +14361,7 @@ async function showStartup(){
   document.getElementById('sz-signout').onclick=()=>{AnalyserDrive.signOut();showStartup();};
   const _oldBtn=document.getElementById('sz-oldacct');
   if(_oldBtn) _oldBtn.onclick=()=>{ if(AnalyserDrive.isLegacyLinked()){ runLegacyMigration(); return; } toast('Sign in with the same Google account'); AnalyserDrive.signInLegacy(); };
-  document.getElementById('sz-coach').onclick=loadCoachSessions;
+  {const cb=document.getElementById('sz-coach');if(cb)cb.onclick=loadCoachSessions;}
   {const hb=document.getElementById('sz-h2h');if(hb)hb.onclick=()=>window.openAthleteCompare(true);}
   document.getElementById('sz-trends').onclick=showTrendsModal;
   document.getElementById('sz-squad').onclick=loadFromSquad;
@@ -14351,8 +14385,9 @@ async function showStartup(){
     const container=document.getElementById('sz-files');
     if(!container)return;
     try{szRenderFocus();}catch(e){}
-    if(!files.length){container.innerHTML='<div class="sz-loading">No sessions on Drive</div>';return;}
+    if(!files.length&&!(AnalyserDrive.cachedList('CoachSess_')||[]).length&&!(await AnalyserDrive.listCoachSessions().catch(()=>[])).length){container.innerHTML='<div class="sz-loading">No sessions on Drive</div>';return;}   // 10 Dec: a coach with only squad sessions still gets the list
     let fileList=[...files];
+    let csFiles=AnalyserDrive.cachedList('CoachSess_')||[];   // 10 Dec: squad sessions, listed alongside
     let searchQuery='';
     let favOnly=false, raceOnly=false;
     /* '' = everything, 'water' = on-water only, 'erg' = erg only. */
@@ -14375,7 +14410,8 @@ async function showStartup(){
     if(filterBar){
       filterBar.innerHTML='<div class="sz-seg" role="group" aria-label="Venue"><button id="sz-mode-all" class="filt-chip">All</button>'
         +'<button id="sz-mode-water" class="filt-chip">On water</button>'
-        +'<button id="sz-mode-erg" class="filt-chip">Erg</button></div>'
+        +'<button id="sz-mode-erg" class="filt-chip">Erg</button>'
+        +'<button id="sz-mode-squad" class="filt-chip" style="display:none;" title="Squad sessions your coach phone saved to Drive">Squad</button></div>'
         +'<button id="sz-fav-btn" class="filt-chip" aria-label="Favourites only" title="Favourites only">\u2605</button>'
         +'<button id="sz-race-btn" class="filt-chip" aria-label="Races only" title="Races only">\u{1F3C1}</button>'
         +'<label class="sz-sel">Boat '+boatFilterSelect('sz-boat-f',boatF)+'</label>'
@@ -14392,6 +14428,7 @@ async function showStartup(){
       document.getElementById('sz-mode-all').onclick=()=>{modeFilter='';renderList();};
       document.getElementById('sz-mode-water').onclick=()=>{modeFilter='water';renderList();};
       document.getElementById('sz-mode-erg').onclick=()=>{modeFilter='erg';renderList();};
+      document.getElementById('sz-mode-squad').onclick=()=>{modeFilter='squad';renderList();};
       document.getElementById('sz-sort').onchange=e=>{const v=String(e.target.value).split('|');sortBy=v[0]||'date';sortDir=v[1]||'desc';renderList();};
       /* Tag boats: shows a tick box on every session in the list. Tick the
          ones to change, then Set boat. Workout sessions keep their
@@ -14558,6 +14595,8 @@ async function showStartup(){
       if(waterBtn) waterBtn.className='filt-chip'+(modeFilter==='water'?' on':'');
       const ergBtn=document.getElementById('sz-mode-erg');
       if(ergBtn) ergBtn.className='filt-chip'+(modeFilter==='erg'?' on':'');
+      if(modeFilter==='squad'&&!csFiles.length)modeFilter='';
+      {const sb=document.getElementById('sz-mode-squad');if(sb){sb.style.display=csFiles.length?'':'none';sb.className='filt-chip'+(modeFilter==='squad'?' on':'');}}
       const dateBtn=document.getElementById('sz-sort-date');
       if(dateBtn){
         const on=sortBy==='date';
@@ -14591,6 +14630,7 @@ async function showStartup(){
         if(raceOnly&&!p.race) return false;
         if(modeFilter==='erg'&&!p.erg) return false;
         if(modeFilter==='water'&&p.erg) return false;
+        if(modeFilter==='squad') return false;
         if(!boatFilterOk(boatF,p.boat,p.mixed,p.coastal)) return false;
         if(!boatFlagsOk(boatMx,boatCs,p.boat,p.mixed,p.coastal)) return false;
         if(!q) return true;
@@ -14619,7 +14659,15 @@ async function showStartup(){
       }
       _szShown=shown;
       _szTagChips();
-      {const c=document.getElementById('sz-count');if(c)c.textContent=shown.length+(shown.length!==fileList.length?' of '+fileList.length:'');}
+      /* 10 Dec: squad sessions show under All and Squad, like the Metrics log.
+         Favourite, race and boat filters are about your own rows, so they hide them. */
+      const csSt=csStubs();
+      const csShown=(_szTagMode||favOnly||raceOnly||boatF||boatMx||boatCs||(modeFilter&&modeFilter!=='squad'))?[]:csFiles.filter(f=>{
+        if(!q)return true;
+        const p=coachParseFn(f.name);
+        return [p.name,p.squadCode,'squad'].filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
+      {const c=document.getElementById('sz-count'),n=shown.length+csShown.length,tot=fileList.length+csFiles.length;if(c)c.textContent=n+(n!==tot?' of '+tot:'');}
       /* One builder for a session row, shared by this list and the calendar's
          daily session list so both look and behave the same. */
       const makeRow=(f,tagPick)=>{
@@ -14708,15 +14756,69 @@ async function showStartup(){
       };
       window._szDelFile=async f=>{await AnalyserDrive.deleteFile(f.id);await AnalyserDrive.tombstoneSession(f.name,f.appProperties&&f.appProperties.sid);fileList=fileList.filter(x=>x.id!==f.id);renderList();};   // 19 Nov: also used by the season plan's week view
       {const _first=!_calMakeRow;_calMakeRow=makeRow;if(_first&&!_wktCtx&&_calSel)renderStartupCalendar();}
-      shown.forEach(f=>container.appendChild(makeRow(f,true)));
-      if(!shown.length){
+      /* Squad session card: same layout as a session card. Squad icon where the
+         star is, erg / water tile, then athletes, distance, longest and start. */
+      const makeCsRow=f=>{
+        const p=coachParseFn(f.name),st=csSt[f.id]||{},erg=/_ERG(?:_|\.)/.test(f.name);
+        const ts=st.start||p.ts;
+        const row=document.createElement('div');row.className='sz-file-row';
+        const btn=document.createElement('div');btn.className='asc'+(erg?' erg':'');
+        btn.onclick=()=>csOpenFile(f,btn);
+        const scol=document.createElement('div');scol.className='asc-scol';
+        scol.innerHTML='<img class="asc-sqic" src="icons/Squad.svg" alt="" title="Squad session">';
+        btn.appendChild(scol);
+        const vc=document.createElement('div');vc.className='asc-vcol';
+        vc.innerHTML='<div class="asc-venue '+(erg?'erg':'water')+'" title="'+(erg?'Erg':'On-water')+' squad session">'+(erg?VEN_SVG.erg:VEN_SVG.water)+'</div>';
+        btn.appendChild(vc);
+        const nm=document.createElement('div');nm.className='asc-name';nm.style.cssText='font-weight:700;font-size:.85rem;color:var(--text);margin-bottom:2px;';
+        nm.textContent=p.name||st.name||('Squad '+(p.squadCode||''));btn.appendChild(nm);
+        const dd=document.createElement('div');dd.className='asc-date';
+        dd.innerHTML='<span>'+(ts?new Date(ts).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+' '+new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'
+          +'<span class="asc-badge">Squad</span>'+(p.squadCode?'<span class="asc-badge">'+_secEsc(p.squadCode)+'</span>':'');
+        btn.appendChild(dd);
+        const sd=document.createElement('div');sd.className='asc-stats';
+        const ath=st.ath!=null?st.ath:p.athletes;
+        if(ath!=null)sd.innerHTML+='<div><span class="asc-v">'+ath+'</span><span class="asc-l">athlete'+(ath===1?'':'s')+'</span></div>';
+        if(st.dist)sd.innerHTML+='<div><span class="asc-v">'+(erg?Math.round(st.dist):(st.dist/1000).toFixed(2))+'</span><span class="asc-l">'+(erg?'m':'km')+'</span></div>';
+        if(st.el)sd.innerHTML+='<div><span class="asc-v">'+fmtTime(st.el)+'</span><span class="asc-l">longest</span></div>';
+        btn.appendChild(sd);
+        const del=document.createElement('button');del.className='sz-del';del.setAttribute('aria-label','Delete squad session');del.innerHTML=SZ_BIN_SVG;del.title='Delete from Drive';
+        del.onclick=async()=>{
+          if(!confirm('Delete this squad session from Drive?\n\nThis cannot be undone.'))return;
+          del.innerHTML='\u2026';del.disabled=true;
+          try{await AnalyserDrive.deleteFile(f.id);try{AnalyserDrive._invalidateFolder();}catch(e){}csFiles=csFiles.filter(x=>x.id!==f.id);renderList();}
+          catch(e){if(!driveAuthExpired(e))toast('Delete failed: '+e.message);del.innerHTML=SZ_BIN_SVG;del.disabled=false;}
+        };
+        row.appendChild(btn);row.appendChild(del);
+        return row;
+      };
+      if(!csShown.length)shown.forEach(f=>container.appendChild(makeRow(f,true)));
+      else{
+        /* Both kinds in one list. Date sorts use the start time; distance and
+           time sorts use the squad total and the longest piece. */
+        const key=(k,o)=>{
+          if(k==='cs'){const st=csSt[o.id]||{};return sortBy==='distance'?(st.dist||null):sortBy==='time'?(st.el||null):(st.start||coachParseFn(o.name).ts||0);}
+          const p=parseFn(o.name);return sortBy==='distance'?p.distM:sortBy==='time'?p.durS:(p.approxTs||_fnTs(o.name));
+        };
+        const all=shown.map(o=>({k:'f',o,v:key('f',o)})).concat(csShown.map(o=>({k:'cs',o,v:key('cs',o)})));
+        all.sort((a,b)=>{if(a.v==null&&b.v==null)return 0;if(a.v==null)return 1;if(b.v==null)return -1;return (sortDir==='asc')?a.v-b.v:b.v-a.v;});
+        all.forEach(m=>container.appendChild(m.k==='cs'?makeCsRow(m.o):makeRow(m.o,true)));
+      }
+      if(!shown.length&&!csShown.length){
         const empty=document.createElement('div');
         empty.style.cssText='color:var(--muted);font-size:.85rem;padding:8px 0;';
-        empty.textContent=(q||favOnly||raceOnly||modeFilter||boatF||boatMx||boatCs)?'No sessions match your filters.':'No sessions on Drive.';
+        empty.textContent=(q||favOnly||raceOnly||(modeFilter&&modeFilter!=='squad')||boatF||boatMx||boatCs)?'No sessions match your filters.':modeFilter==='squad'?'No squad sessions on Drive.':'No sessions on Drive.';
         container.appendChild(empty);
       }
     }
     renderList();
+    /* 10 Dec: squad sessions - list them fresh, then read the ones not seen before. */
+    AnalyserDrive.listCoachSessions().then(cf=>{
+      if(document.getElementById('sz-files')!==container)return;
+      const a=csFiles.map(f=>f.id).join('|'),b=cf.map(f=>f.id).join('|');
+      csFiles=cf;if(a!==b)renderList();
+      csFillStubs(cf,()=>{if(document.getElementById('sz-files')===container)renderList();});
+    }).catch(()=>{});
     /* Painted from the cached listing, so re-list Drive quietly and repaint
        only if the folder actually changed. */
     if(cached){
@@ -25807,6 +25909,7 @@ body:has(#startup .sz-list) .hdr-search{display:flex;}
 #startup .asc>.asc-scol{grid-area:star;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;align-self:center;}
 #startup .asc-scol>.asc-fav{float:none;padding:0;font-size:18px;}
 #startup .asc-scol>.asc-race{font-size:15px;line-height:1;}
+#startup .asc-scol>.asc-sqic{width:18px;height:18px;opacity:.75;}   /* 10 Dec: squad session cards */
 #startup .asc-venue.boat{font:800 12px Inter,sans-serif;letter-spacing:.02em;}
 #startup #sz-calday .asc-vboat{display:none;}
 #startup #sz-calday .asc-date .asc-boat{display:none;}
