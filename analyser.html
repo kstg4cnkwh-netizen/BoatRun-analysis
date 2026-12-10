@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261210_89">
+<meta name="br-build" content="Analyser_261210_90">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20411,12 +20411,12 @@ function szPfManage(){
 }
 /* 10 Dec: SESSIONS TAB - Showing picks Me and any number of squads at once; their squad
    sessions join your list. Each squad keeps one colour (bar button, code badge, group border). */
-const SQ_COLS=['#7b4bbd','#0a84ff','#16a085','#e67e22','#d81b60','#2e7d32','#8d6e63','#00838f','#c0392b','#5d6d7e'];
+const SQ_COLS=['#7b4bbd','#0a84ff','#16a085','#e67e22','#d81b60','#2e7d32','#8d6e63','#00838f','#c0392b','#5d6d7e','#3949ab','#9e9d24','#ad1457','#00695c','#6d4c41','#f4511e'];
 function sqColour(c){
-  c=String(c||'').toUpperCase();if(!c)return '#7b4bbd';
-  let m={};try{m=JSON.parse(localStorage.getItem('br_sq_col')||'{}')||{};}catch(e){}
-  if(!m[c]){const used=Object.values(m);m[c]=SQ_COLS.find(x=>used.indexOf(x)<0)||SQ_COLS[Object.keys(m).length%SQ_COLS.length];try{localStorage.setItem('br_sq_col',JSON.stringify(m));}catch(e){}}
-  return m[c];
+  c=String(c||'').toUpperCase();if(!c)return SQ_COLS[0];
+  /* 10 Dec: worked out from the code alone, so Metrics and the Analyser always agree */
+  let h=2166136261;for(let i=0;i<c.length;i++){h^=c.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
+  return SQ_COLS[h%SQ_COLS.length];
 }
 function sqBadge(c){return '<span class="asc-badge asc-sqc" style="--sqc:'+sqColour(c)+'">'+_secEsc(c)+'</span>';}
 /* every squad the bar offers: yours, plus any a saved coach session names */
