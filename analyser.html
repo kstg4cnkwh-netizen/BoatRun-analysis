@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261210_86">
+<meta name="br-build" content="Analyser_261210_87">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8572,7 +8572,7 @@ function showSquadPicker(code, metas, desc) {
 /* 10 Dec: squad sessions (CoachSess_ files) are listed with your own sessions,
    as in the Metrics log. Athletes, distance and the longest piece are inside
    the file, so each file is read once and a small summary kept here. */
-const CS_STUB_KEY='_ad_cs_stubs2';   // 10 Dec: v2 keeps the roster
+const CS_STUB_KEY='_ad_cs_stubs3';   // 10 Dec: v2 keeps the roster, v3 the squad name
 function csStubs(){try{return JSON.parse(localStorage.getItem(CS_STUB_KEY)||'{}')||{};}catch(e){return {};}}
 let _csFillBusy=false;
 async function csFillStubs(files,onDone){
@@ -8585,7 +8585,7 @@ async function csFillStubs(files,onDone){
         const file=await AnalyserDrive.fetchSession(f.id);
         if(!file||file.type!=='BoatRunCoachSession'){st[f.id]={bad:1};continue;}
         const ro=file.roster||[];
-        st[f.id]={ath:ro.length,dist:ro.reduce((a,r)=>a+(+r.dist||0),0),el:ro.reduce((a,r)=>Math.max(a,+r.elapsed||0),0),start:+file.start||0,name:String(file.sessName||'').slice(0,80),sq:file.squadCode||'',
+        st[f.id]={ath:ro.length,dist:ro.reduce((a,r)=>a+(+r.dist||0),0),el:ro.reduce((a,r)=>Math.max(a,+r.elapsed||0),0),start:+file.start||0,name:String(file.sessName||'').slice(0,80),sq:file.squadCode||'',sd:String(file.squadDesc||'').slice(0,40),
           r:ro.map(r=>({dev:r.dev||'',name:String(r.name||'Rower').slice(0,40),start:+r.start||0,dist:+r.dist||0,el:+r.elapsed||0,sessId:r.sessId||null}))};
         n++;
       }catch(e){const m=(e&&e.message)||'';if(m.indexOf('Not signed in')>=0||m.indexOf('Session expired')>=0)break;}
@@ -8606,6 +8606,22 @@ async function szSqMetas(codes){
   for(const c of codes){try{by[c]=await fetchSquadMetas(c);}catch(e){by[c]=[];}}
   _szSqM={t:Date.now(),codes:key,by};
   return by;
+}
+/* 10 Dec: squad session names as Metrics makes them now: "Tigers morning row - 8x500m".
+   Older automatic names ("10/12/2026 morning on-water \u00b7 8x500m") are shown the same way;
+   a name someone typed is left alone. */
+function csName(name,squad,erg,start){
+  name=String(name||'').trim();squad=String(squad||'').trim();
+  const m=name.match(/^\S+(?: \S+)? (morning|midday|evening) (erg|on-water)(?: (?:\u00b7|-) (.+))?$/);
+  if(m)return (squad?squad+' ':'')+m[1]+' '+(m[2]==='erg'?'erg':'row')+(m[3]?' - '+m[3]:'');
+  if(name)return name;
+  if(!start)return 'Squad '+squad;
+  const h=new Date(start).getHours();
+  return (squad?squad+' ':'')+(h<11?'morning':h<16?'midday':'evening')+' '+(erg?'erg':'row');
+}
+function csFileName(file){
+  const iv=file.intervals||{},erg=file.venue?file.venue==='erg':Object.keys(iv).some(k=>iv[k]&&iv[k].mode==='erg');
+  return csName(file.sessName,file.squadDesc||file.squadCode,erg,file.start);
 }
 async function csOpenFile(f,el){
   if(el){el.style.opacity='.5';el.style.pointerEvents='none';}
@@ -9215,7 +9231,7 @@ function coachLapHTML(file,rows){
     coachEsc(r[c]==null?'':r[c])+'</td>').join('')+'</tr>').join('\n');
   return '<!doctype html><html><head><meta charset="utf-8"><title>'+
     coachEsc(coachLapFname(file))+'</title></head><body>'+
-    '<h3 style="font-family:sans-serif;">'+coachEsc(file.sessName||('Squad '+file.squadCode))+
+    '<h3 style="font-family:sans-serif;">'+coachEsc(csFileName(file))+
     ' \u2014 consolidated laps</h3>'+
     '<table style="border-collapse:collapse;font-family:sans-serif;"><tr>'+
     COACH_LAP_COLS.map(c=>'<th style="'+th+'">'+c+'</th>').join('')+'</tr>'+
@@ -9288,7 +9304,7 @@ function showCoachSessionView(file,fileId){
   const hdr=document.createElement('div');
   hdr.style.cssText='display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap;';
   hdr.innerHTML='<div style="flex:1;min-width:0;">'+
-    '<div style="font-size:14px;font-weight:700;">'+coachEsc(file.sessName||('Squad '+file.squadCode))+'</div>'+
+    '<div style="font-size:14px;font-weight:700;">'+coachEsc(csFileName(file))+'</div>'+
     '<div style="font-size:11px;color:var(--muted);">squad '+coachEsc(file.squadCode||'')+
     (file.squadDesc?(' \u00b7 '+coachEsc(file.squadDesc)):'')+' \u00b7 '+coachEsc(when)+
     ' \u00b7 '+roster.length+' athlete'+(roster.length===1?'':'s')+'</div></div>';
@@ -14687,7 +14703,7 @@ async function showStartup(){
       const csShown=_sqHide?[]:csFiles.filter(f=>{
         if(!q)return true;
         const p=coachParseFn(f.name),st=csSt[f.id]||{};
-        return [p.name,st.name,p.squadCode,'squad'].concat((st.r||[]).map(r=>r.name)).filter(Boolean).join(' ').toLowerCase().includes(q);
+        return [p.name,st.name,csName(st.name||p.name,st.sd||st.sq||p.squadCode,/_ERG(?:_|\.)/.test(f.name),st.start||p.ts),st.sd,p.squadCode,'squad'].concat((st.r||[]).map(r=>r.name)).filter(Boolean).join(' ').toLowerCase().includes(q);
       });
       /* Squad sessions that belong to no coach session stand on their own, under
          Squad only. Your own uploads are left out: they are already in your list. */
@@ -14799,7 +14815,7 @@ async function showStartup(){
         vc.innerHTML='<div class="asc-venue '+(erg?'erg':'water')+'" title="'+(erg?'Erg':'On-water')+' squad session">'+(erg?VEN_SVG.erg:VEN_SVG.water)+'</div>';
         btn.appendChild(vc);
         const nm=document.createElement('div');nm.className='asc-name';nm.style.cssText='font-weight:700;font-size:.85rem;color:var(--text);margin-bottom:2px;';
-        nm.textContent=p.name||st.name||('Squad '+(p.squadCode||''));btn.appendChild(nm);
+        nm.textContent=csName(st.name||p.name,st.sd||st.sq||p.squadCode,erg,ts);btn.appendChild(nm);
         const dd=document.createElement('div');dd.className='asc-date';
         dd.innerHTML='<span>'+(ts?new Date(ts).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+' '+new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'
           +'<span class="asc-badge">Squad</span>'+(p.squadCode?'<span class="asc-badge">'+_secEsc(p.squadCode)+'</span>':'');
