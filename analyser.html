@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261210_87">
+<meta name="br-build" content="Analyser_261210_88">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14300,8 +14300,7 @@ async function showStartup(){
     <div class="sz-rowacts prc-row">
       <!-- 6 Dec: Head to Head removed - made in the BoatRun app -->
       <div class="sz-actgrp"><div class="sz-actlbl">Open a session</div><div class="sz-actbtns brpill-row">
-        <!-- 10 Dec: Coach Sessions button gone - squad sessions are in the Sessions list under Squad, like the Metrics log -->
-        <button class="dzbtn dzbtn-sec" id="sz-squad"><img src="icons/Squad.svg"><span>From Squad</span></button>
+        <!-- 10 Dec: Coach Sessions and From Squad gone - pick squads in Showing; their sessions are in the Sessions list -->
         <button class="dzbtn dzbtn-sec" id="sz-openfile"><img src="icons/Open.svg"><span>Open file</span></button>
       </div></div>
       <div class="sz-actgrp"><div class="sz-actlbl">More</div><div class="sz-actbtns brpill-row">
@@ -14372,6 +14371,7 @@ async function showStartup(){
      lst.dataset.prc=t;
      bar.querySelectorAll('button').forEach(b=>{const on=b.dataset.prc===t;b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on?'true':'false');});
      sub.textContent=SUB[t];
+     try{szPlanForRender();szPfAfter();}catch(e){}   // 10 Dec: Showing differs on the Sessions tab
      try{localStorage.setItem('_sz_prc',t);}catch(e){}
      if(t==='coach'){const h=document.getElementById('sz-trhost'),key=_wktCtx||'me';if(h&&h.dataset.on!==key){h.dataset.on=key;showTrendsModal(h,_wktCtx||null);}else{try{window.dispatchEvent(new Event('resize'));}catch(e){}}}
      if(t==='row'){try{szRenderFocus();}catch(e){}try{szSqResRender();}catch(e){}}
@@ -14393,7 +14393,7 @@ async function showStartup(){
   {const cb=document.getElementById('sz-coach');if(cb)cb.onclick=loadCoachSessions;}
   {const hb=document.getElementById('sz-h2h');if(hb)hb.onclick=()=>window.openAthleteCompare(true);}
   document.getElementById('sz-trends').onclick=showTrendsModal;
-  document.getElementById('sz-squad').onclick=loadFromSquad;
+  {const sb=document.getElementById('sz-squad');if(sb)sb.onclick=loadFromSquad;}
   document.getElementById('sz-openfile').onclick=()=>document.getElementById('fin').click();
   document.getElementById('sz-import').onclick=importOwnSessionsPick;
   document.getElementById('sz-history').onclick=importHistoryPick;
@@ -14655,8 +14655,10 @@ async function showStartup(){
       fileList.forEach(f=>{_fidNames[f.id]=f.name;});
 
       const q=searchQuery;
+      const rowSel=szRowSel();
       let shown=fileList.filter(f=>{
         const p=parseFn(f.name);
+        if(!rowSel.me) return false;   // 10 Dec: Me is off in Showing
         if(favOnly&&!p.favourite) return false;
         if(raceOnly&&!p.race) return false;
         if(modeFilter==='erg'&&!p.erg) return false;
@@ -14701,6 +14703,7 @@ async function showStartup(){
       };
       const csUsed=new Set();csFiles.forEach(f=>csAth(f).forEach(a=>{if(a.id)csUsed.add(a.code+'|'+a.id);}));
       const csShown=_sqHide?[]:csFiles.filter(f=>{
+        if(rowSel.sq.indexOf((csSt[f.id]&&csSt[f.id].sq)||coachParseFn(f.name).squadCode)<0)return false;   // squad not picked in Showing
         if(!q)return true;
         const p=coachParseFn(f.name),st=csSt[f.id]||{};
         return [p.name,st.name,csName(st.name||p.name,st.sd||st.sq||p.squadCode,/_ERG(?:_|\.)/.test(f.name),st.start||p.ts),st.sd,p.squadCode,'squad'].concat((st.r||[]).map(r=>r.name)).filter(Boolean).join(' ').toLowerCase().includes(q);
@@ -14709,7 +14712,7 @@ async function showStartup(){
          Squad only. Your own uploads are left out: they are already in your list. */
       const _myUid=(AnalyserAuth.user&&AnalyserAuth.user.uid)||'';
       const sqLoose=(_sqHide||modeFilter!=='squad')?[]:[].concat(...Object.keys(sqBy).map(c=>(sqBy[c]||[]).map(m=>({c,m}))))
-        .filter(x=>!csUsed.has(x.c+'|'+x.m.id)&&!(_myUid&&x.m.uid===_myUid))
+        .filter(x=>rowSel.sq.indexOf(x.c)>=0&&!csUsed.has(x.c+'|'+x.m.id)&&!(_myUid&&x.m.uid===_myUid))
         .filter(x=>!q||[x.m.rower,x.m.name,x.c,'squad'].filter(Boolean).join(' ').toLowerCase().includes(q));
       {const c=document.getElementById('sz-count'),n=shown.length+csShown.length+sqLoose.length,tot=fileList.length+csFiles.length;if(c)c.textContent=n+(n>tot?'':n!==tot?' of '+tot:'');}
       /* One builder for a session row, shared by this list and the calendar's
@@ -14756,7 +14759,7 @@ async function showStartup(){
         dateDiv.className='asc-date';
         dateDiv.innerHTML='<span>'+dateStr+'</span>'
           +(p.loc&&!p.erg?'<span class="asc-loc" style="color:var(--muted);font-weight:600;">\u{1F4CD} '+_secEsc(p.loc)+'</span>':'')
-          +(p.squadCode?'<span class="asc-badge">'+p.squadCode+'</span>':'')
+          +(p.squadCode?sqBadge(p.squadCode):'')
           
           +(p.workout?'<span class="asc-badge asc-wkt">'+_secEsc(p.workout)+'</span>':'')
           +(sessHasVideo(f)?VID_BADGE:'');
@@ -14818,7 +14821,7 @@ async function showStartup(){
         nm.textContent=csName(st.name||p.name,st.sd||st.sq||p.squadCode,erg,ts);btn.appendChild(nm);
         const dd=document.createElement('div');dd.className='asc-date';
         dd.innerHTML='<span>'+(ts?new Date(ts).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+' '+new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'
-          +'<span class="asc-badge">Squad</span>'+(p.squadCode?'<span class="asc-badge">'+_secEsc(p.squadCode)+'</span>':'');
+          +'<span class="asc-badge">Squad</span>'+(p.squadCode?sqBadge(p.squadCode):'');
         btn.appendChild(dd);
         const sd=document.createElement('div');sd.className='asc-stats';
         const ath=st.ath!=null?st.ath:p.athletes;
@@ -14835,7 +14838,7 @@ async function showStartup(){
         };
         row.appendChild(btn);row.appendChild(del);
         /* The athletes' squad sessions, indented inside the coach session's border. */
-        const grp=document.createElement('div');grp.className='sz-csgrp';grp.appendChild(row);
+        const grp=document.createElement('div');grp.className='sz-csgrp sqc';grp.style.setProperty('--sqc',sqColour(st.sq||p.squadCode));grp.appendChild(row);
         const sub=document.createElement('div');sub.className='sz-cssub';
         if(!st.r){sub.innerHTML='<div class="sz-cssub-msg">Loading athletes\u2026</div>';}
         else if(!st.r.length){sub.innerHTML='<div class="sz-cssub-msg">No athletes in this session.</div>';}
@@ -14866,7 +14869,7 @@ async function showStartup(){
         nm.textContent=((m&&m.rower)||(r&&r.name)||'Rower')+(m&&m.name?' \u00b7 '+m.name:'');btn.appendChild(nm);
         const dd=document.createElement('div');dd.className='asc-date';
         dd.innerHTML='<span>'+(ts?(r?'':new Date(ts).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+' ')+new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'
-          +(r?(m?'':'<span style="color:var(--muted);">not sent</span>'):'<span class="asc-badge">Squad</span><span class="asc-badge">'+_secEsc(code)+'</span>');
+          +(r?(m?'':'<span style="color:var(--muted);">not sent</span>'):'<span class="asc-badge">Squad</span>'+sqBadge(code));
         btn.appendChild(dd);
         const sd=document.createElement('div');sd.className='asc-stats';
         if(dist)sd.innerHTML+='<div><span class="asc-v">'+(erg?Math.round(dist):(dist/1000).toFixed(2))+'</span><span class="asc-l">'+(erg?'m':'km')+'</span></div>';
@@ -14893,22 +14896,20 @@ async function showStartup(){
       if(!shown.length&&!csShown.length&&!sqLoose.length){
         const empty=document.createElement('div');
         empty.style.cssText='color:var(--muted);font-size:.85rem;padding:8px 0;';
-        empty.textContent=(q||favOnly||raceOnly||(modeFilter&&modeFilter!=='squad')||boatF||boatMx||boatCs)?'No sessions match your filters.':modeFilter==='squad'?'No squad sessions on Drive.':'No sessions on Drive.';
+        empty.textContent=(!rowSel.me&&!rowSel.sq.length)?'Pick Me or a squad in Showing above.':(q||favOnly||raceOnly||(modeFilter&&modeFilter!=='squad')||boatF||boatMx||boatCs)?'No sessions match your filters.':modeFilter==='squad'?'No squad sessions on Drive.':'No sessions on Drive.';
         container.appendChild(empty);
       }
     }
     renderList();
+    const _sqLoad=()=>{const codes=szRowCodes();if(!codes.length)return;return szSqMetas(codes).then(by=>{if(document.getElementById('sz-files')!==container)return;sqBy=by;renderList();});};
+    window._szRL=re=>{if(document.getElementById('sz-files')!==container)return;renderList();if(re)Promise.resolve(_sqLoad()).catch(()=>{});};
     /* 10 Dec: squad sessions - list them fresh, then read the ones not seen before. */
     AnalyserDrive.listCoachSessions().then(cf=>{
       if(document.getElementById('sz-files')!==container)return;
       const a=csFiles.map(f=>f.id).join('|'),b=cf.map(f=>f.id).join('|');
       csFiles=cf;if(a!==b)renderList();
-      csFillStubs(cf,()=>{if(document.getElementById('sz-files')===container)renderList();}).then(()=>{
-        let codes=[];try{codes=calSqCodes();}catch(e){}
-        const st=csStubs();cf.forEach(f=>{const c=(st[f.id]&&st[f.id].sq)||coachParseFn(f.name).squadCode;if(c&&codes.indexOf(c)<0)codes.push(c);});
-        if(!codes.length)return;
-        return szSqMetas(codes).then(by=>{if(document.getElementById('sz-files')!==container)return;sqBy=by;renderList();});
-      }).catch(()=>{});
+      try{szPlanForRender();}catch(e){}   // the bar may gain a squad from a coach session
+      csFillStubs(cf,()=>{if(document.getElementById('sz-files')===container)renderList();}).then(_sqLoad).catch(()=>{});
     }).catch(()=>{});
     /* Painted from the cached listing, so re-list Drive quietly and repaint
        only if the folder actually changed. */
@@ -20391,6 +20392,7 @@ function _pfHide(c,on){const h=_pfHidden();if(on)h[c]=1;else delete h[c];try{loc
 function szPfManage(){
   document.getElementById('_pf_mng')?.remove();
   let codes=[];try{codes=calSqCodes();}catch(e){}
+  try{(AnalyserDrive.cachedList('CoachSess_')||[]).forEach(f=>{const c=coachParseFn(f.name).squadCode;if(c&&codes.indexOf(c)<0)codes.push(c);});}catch(e){}   // 10 Dec: squads named only by a coach session too
   const nm=c=>{try{const n=pvSqName(c);return n&&n!==c?n+' · '+c:c;}catch(e){return c;}};
   const ov=document.createElement('div');ov.id='_pf_mng';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -20401,14 +20403,66 @@ function szPfManage(){
       +'<div style="overflow-y:auto;padding:0 14px 12px;">'
       +(codes.length?codes.map(c=>'<label style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer;"><input type="checkbox" data-c="'+_secEsc(c)+'"'+(h[c]?'':' checked')+' style="width:18px;height:18px;">'+_secEsc(nm(c))+'</label>').join(''):'<div style="padding:10px 0;font-size:13px;color:var(--muted);">No recent squads.</div>')
       +'</div></div>';
-    ov.querySelectorAll('input[data-c]').forEach(i=>{i.onchange=()=>{_pfHide(i.dataset.c,!i.checked);szPlanForRender();};});
+    ov.querySelectorAll('input[data-c]').forEach(i=>{i.onchange=()=>{_pfHide(i.dataset.c,!i.checked);szPlanForRender();try{if(window._szRL)window._szRL(true);}catch(e){}};});
     ov.querySelector('#_pf_mng_x').onclick=()=>ov.remove();
   };
   ov.onclick=e=>{if(e.target===ov)ov.remove();};
   draw();document.body.appendChild(ov);
 }
+/* 10 Dec: SESSIONS TAB - Showing picks Me and any number of squads at once; their squad
+   sessions join your list. Each squad keeps one colour (bar button, code badge, group border). */
+const SQ_COLS=['#7b4bbd','#0a84ff','#16a085','#e67e22','#d81b60','#2e7d32','#8d6e63','#00838f','#c0392b','#5d6d7e'];
+function sqColour(c){
+  c=String(c||'').toUpperCase();if(!c)return '#7b4bbd';
+  let m={};try{m=JSON.parse(localStorage.getItem('br_sq_col')||'{}')||{};}catch(e){}
+  if(!m[c]){const used=Object.values(m);m[c]=SQ_COLS.find(x=>used.indexOf(x)<0)||SQ_COLS[Object.keys(m).length%SQ_COLS.length];try{localStorage.setItem('br_sq_col',JSON.stringify(m));}catch(e){}}
+  return m[c];
+}
+function sqBadge(c){return '<span class="asc-badge asc-sqc" style="--sqc:'+sqColour(c)+'">'+_secEsc(c)+'</span>';}
+/* every squad the bar offers: yours, plus any a saved coach session names */
+function szRowCodes(){
+  let codes=[];try{codes=calSqCodes().slice();}catch(e){}
+  try{(AnalyserDrive.cachedList('CoachSess_')||[]).forEach(f=>{const c=coachParseFn(f.name).squadCode;if(c&&codes.indexOf(c)<0)codes.push(c);});}catch(e){}
+  const h=_pfHidden();return codes.filter(c=>!h[c]);
+}
+/* {me, sq:[codes]}; a squad not chosen either way yet is shown */
+function szRowSel(){
+  let v=null;try{v=JSON.parse(localStorage.getItem('br_pf_row')||'null');}catch(e){}
+  if(!v||typeof v!=='object')v={me:true,off:[]};
+  const off=Array.isArray(v.off)?v.off:[];
+  return {me:v.me!==false,off,sq:szRowCodes().filter(c=>off.indexOf(c)<0)};
+}
+function szRowSave(me,off){try{localStorage.setItem('br_pf_row',JSON.stringify({me,off}));}catch(e){}}
+function szPfRowRender(el){
+  const lst=el.closest('.sz-list');if(lst)lst.dataset.pf='me';
+  if(_wktCtx)leaveSquadCalendar(true);   // the squad plan comes back when you return to Plan or Trends
+  const sel=szRowSel(),codes=szRowCodes();
+  const nm=c=>{try{const n=pvSqName(c);return n&&n!==c?n+' · '+c:c;}catch(e){return c;}};
+  el.innerHTML='<div class="pf-bar"><span class="pf-lbl">Showing</span>'
+    +'<button class="pf-b'+(sel.me?' sel':'')+'" data-pfr="me" aria-pressed="'+sel.me+'">'+(sel.me?'✓ ':'')+'Me</button>'
+    +codes.map(c=>{const on=sel.sq.indexOf(c)>=0;return '<button class="pf-b pf-sq'+(on?' sel':'')+'" style="--sqc:'+sqColour(c)+'" data-pfr="'+_secEsc(c)+'" aria-pressed="'+on+'">'+(on?'✓ ':'')+'Squad '+_secEsc(nm(c))+'</button>';}).join('')
+    +'<button class="pf-b pf-add" data-pfr="+">+ Squad</button>'
+    +(codes.length||Object.keys(_pfHidden()).length?'<button class="pf-b pf-add" data-pfr="edit" title="Choose which squads show as buttons">Edit</button>':'')
+    +'<span class="pf-hint">Pick any mix: your sessions and each squad’s</span></div>';
+  el.querySelectorAll('button[data-pfr]').forEach(b=>{b.onclick=async()=>{
+    const v=b.dataset.pfr,cur=szRowSel();
+    if(v==='me')szRowSave(!cur.me,cur.off);
+    else if(v==='edit'){szPfManage();return;}
+    else if(v==='+'){
+      const code=await promptSquadCode();if(!code||code.length!==7)return;
+      if(!(await ensureSquadUnlocked(code))){toast('Squad '+code+' is password protected');return;}
+      try{addCodeHist(code);}catch(e){}
+      _pfHide(code,false);szRowSave(cur.me,cur.off.filter(x=>x!==code));
+      try{if(typeof pvLoadSquad==='function')await pvLoadSquad(code);}catch(e){}
+    }
+    else szRowSave(cur.me,cur.off.indexOf(v)>=0?cur.off.filter(x=>x!==v):cur.off.concat(v));
+    szPfRowRender(el);
+    try{if(window._szRL)window._szRL(true);}catch(e){}
+  };});
+}
 function szPlanForRender(){
   const el=document.getElementById('sz-planfor');if(!el)return;
+  {const l0=el.closest('.sz-list');if(l0&&l0.dataset.prc==='row'){szPfRowRender(el);return;}}
   const want=_pfGet();
   if(want&&!_wktCtx&&!_pfBusy){
     _pfBusy=true;
@@ -25842,6 +25896,12 @@ body .hdr-tabs .hmenu,body.light .hdr-tabs .hmenu{background:#fff!important;bord
 .pf-b{min-height:34px;padding:0 14px;border-radius:17px;border:2px solid #0b6e79;background:transparent;color:#0b6e79;font:700 13px Inter,-apple-system,sans-serif;cursor:pointer;}
 .pf-b.sel{background:#0b6e79;color:#fff;}
 .pf-b.pf-add{border-style:dashed;}
+/* 10 Dec: Sessions tab - squads are toggles, each in its own colour */
+.pf-b.pf-sq{border-color:var(--sqc);color:var(--sqc);}
+.pf-b.pf-sq.sel{background:var(--sqc);color:#fff;}
+#startup .asc-date .asc-badge.asc-sqc{background:var(--sqc)!important;border-color:var(--sqc)!important;color:#fff!important;}
+#startup .sz-csgrp.sqc{border-color:var(--sqc);}
+#startup .sz-csgrp.sqc .sz-cssub{border-left-color:var(--sqc);}
 .pf-hint{font:500 12px Inter,-apple-system,sans-serif;color:var(--muted,#667);margin-left:6px;}
 .sz-list[data-pf="me"] #sz-sqload,.sz-list[data-pf="me"] #sz-sqres{display:none!important;}
 .sz-list[data-pf="sq"] #sz-sesspill{display:none!important;}
