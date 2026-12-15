@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_99">
+<meta name="br-build" content="Analyser_261215_100">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19034,7 +19034,7 @@ function calItemRows(k,editable,types){
     if(x.type==='other')return ciOtherRow(x,editable,'',null);
     return calStrip(editable?'data-citem="'+_secEsc(x.id)+'"':'',ev?CI_EVENT_COL:CI_NOTE_COL,
       '<span style="'+CAL_STRIP_LBL+'">'+(ev?(x.time&&!x._from?_secEsc(x.time):'EVENT'):'NOTE')+'</span>'
-      +'<span style="flex:1;min-width:0;font-size:13px;'+(ev?'font-weight:700;':'')+'white-space:pre-wrap;color:var(--text);">'+_secEsc(x.text||'')+(ev&&x.end?' <span style="font-weight:600;opacity:.7;">day '+(x._from?x._dn+' of '+x._dt:'1 of '+(calDaysBetween(k,x.end)+1))+'</span>':'')+'</span>',
+      +'<span style="flex:1;min-width:0;font-size:13px;'+(ev?'font-weight:700;':'')+'white-space:pre-wrap;color:var(--text);">'+_secEsc(x.text||'')+(ev&&x.end?' <span style="font-weight:600;opacity:.7;">day '+(x._from?x._dn+' of '+x._dt:'1 of '+(calDaysBetween(k,x.end)+1))+'</span>':'')+'</span>'+(ev?ciUrlLink(x.url,'font-size:12px;padding:4px 2px;'):''),
       editable?calStripDel('data-cidel',x.id):'',editable);
   }).join('');
 }
@@ -19061,6 +19061,8 @@ function calItemEditor(day,type,id,onDone){
         +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Last day (for an event over several days, e.g. a regatta)</label>'
         +'<div style="display:flex;gap:8px;align-items:flex-start;"><input id="ci-end" type="date" min="'+tlAddDays(day,1)+'" max="'+tlAddDays(day,CI_SPAN_MAX-1)+'" style="'+IN+'flex:1;"><button id="ci-end-clr" type="button" style="flex-shrink:0;padding:10px 14px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">One day</button></div>'
         +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Race (Training load plans towards the next A race)</label>'
+        +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Website (optional, e.g. the regatta page)</label>'
+        +'<input id="ci-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="500" placeholder="https://" style="'+IN+'">'
         +'<select id="ci-race" style="'+IN+'"><option value="">Not a race</option><option value="A">A race - the one to peak for</option><option value="B">B race - important</option><option value="C">C race - training race</option></select>'
        :'<textarea id="ci-text" rows="4" maxlength="1000" placeholder="'+(oth?'Other workout (e.g. Gym, 10 km run, Bike 45 min)':'Note')+'" style="'+IN+'resize:vertical;"></textarea>')
     +(oth?'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Training load: minutes and effort (1 easy - 10 flat out), or your watch\'s load number</label>'
@@ -19074,6 +19076,7 @@ function calItemEditor(day,type,id,onDone){
   const tx=document.getElementById('ci-text'),tm=document.getElementById('ci-time');
   if(cur){tx.value=cur.text||'';if(tm)tm.value=cur.time||'';}
   const _crc=document.getElementById('ci-race');if(_crc&&cur&&cur.race)_crc.value=cur.race;
+  const _curl=document.getElementById('ci-url');if(_curl&&cur&&cur.url)_curl.value=cur.url;
   const _cend=document.getElementById('ci-end');if(_cend&&cur&&cur.end)_cend.value=cur.end;
   {const ec=document.getElementById('ci-end-clr');if(ec&&_cend)ec.onclick=()=>{_cend.value='';};}
   const _cmn=document.getElementById('ci-min'),_crp=document.getElementById('ci-rpe'),_cld=document.getElementById('ci-load');
@@ -19088,6 +19091,7 @@ function calItemEditor(day,type,id,onDone){
     const text=tx.value.trim();if(!text){tx.focus();return;}
     const item={...(cur||{}),id:cur?cur.id:('ci'+Date.now()+Math.floor(Math.random()*1000)),type,text,time:tm?(tm.value||''):''};
     if(_crc){if(_crc.value)item.race=_crc.value;else delete item.race;}
+    if(_curl){const u=ciUrl(_curl.value);if(_curl.value.trim()&&!u){_curl.focus();toast('That website address does not look right');return;}if(u)item.url=u;else delete item.url;}
     if(_cend){const e=_cend.value;if(/^\d{4}-\d{2}-\d{2}$/.test(e)&&e>day&&calDaysBetween(day,e)<CI_SPAN_MAX)item.end=e;else delete item.end;}
     delete item._from;delete item._dn;delete item._dt;delete item._day;
     if(_cmn){item.min=Math.max(0,Math.min(900,Math.round(+_cmn.value||0)));item.rpe=+_crp.value||0;item.load=Math.max(0,Math.min(3000,Math.round(+_cld.value||0)));}
@@ -19477,9 +19481,12 @@ function tlPlanFor(day){
     return{w,key,ov,rpe:ov||rpeOf(w),load:r.load,min:r.min};
   }).filter(Boolean);
 }
+/* 15 Dec: an event's website (item.url, http/https only) and the small link that opens it in a new tab */
+function ciUrl(u){u=String(u||'').trim();if(!u)return '';if(!/^https?:\/\//i.test(u))u='https://'+u;try{const x=new URL(u);return /^https?:$/.test(x.protocol)&&x.hostname.indexOf('.')>0?x.href:'';}catch(e){return '';}}
+function ciUrlLink(u,css){const h=ciUrl(u);return h?'<a href="'+_secEsc(h)+'" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" title="'+_secEsc(h)+'" style="flex-shrink:0;white-space:nowrap;font-weight:800;color:#007aff;text-decoration:none;'+(css||'')+'">Website \u2197</a>':'';}
 function tlRaces(){
   const it=tlItems(),out=[];
-  Object.keys(it).forEach(k=>{const e=it[k];if(e&&Array.isArray(e.list))e.list.forEach(x=>{if(x.type==='event'&&x.race)out.push({day:k,pri:x.race,text:x.text||'Race'});});});
+  Object.keys(it).forEach(k=>{const e=it[k];if(e&&Array.isArray(e.list))e.list.forEach(x=>{if(x.type==='event'&&x.race)out.push({day:k,pri:x.race,text:x.text||'Race',url:x.url||''});});});
   return out.sort((p,q)=>p.day<q.day?-1:(p.day>q.day?1:0));
 }
 function tlItemTs(k,x){const m=/^(\d{1,2}):(\d{2})/.exec(String(x&&x.time||''));return new Date(k+'T'+(m?String(m[1]).padStart(2,'0')+':'+m[2]:'12:00')+':00').getTime();}   // other workouts: their time, else midday
@@ -19863,7 +19870,7 @@ function renderLoadPanel(){
       const dd=i-D.ti,ch=D.fit[i],ac=D.fat[i],ra=D.form[i];
       const v=ch<30?['Not enough planned or past load to judge','var(--muted)']:ra<=0.9?['Fresh on the day','#27ae60']:ra<=1.1?['Slightly loaded: ease the last few days','#e6a100']:['Carrying fatigue: cut load in the last week','#e74c3c'];
       return '<div style="font-size:12px;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--s2);border:1px solid var(--border);border-left:5px solid '+v[1]+';">'
-        +'<b>'+T.pri+' race: '+_secEsc(T.text)+'</b> &middot; '+new Date(T.day+'T12:00:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})+' &middot; '+(dd===0?'today':dd+' day'+(dd===1?'':'s'))
+        +'<b>'+T.pri+' race: '+_secEsc(T.text)+'</b> '+ciUrlLink(T.url)+' &middot; '+new Date(T.day+'T12:00:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})+' &middot; '+(dd===0?'today':dd+' day'+(dd===1?'':'s'))
         +'<br>Projected on race day: acute '+Math.round(ac)+', chronic '+Math.round(ch)+', ratio '+(ch>=30?ra.toFixed(2):'&ndash;')+' &middot; <b style="color:'+v[1]+';">'+v[0]+'</b>'
         +(D.planned?'':ib('No workouts are planned before the race, so this assumes rest from today.'))+'</div>';
     })()
@@ -19985,6 +19992,7 @@ function tlTipShow(seg,cx,cy,pin){   // 30 Nov: one box per day - acute, chronic
   const ac=D.fat[j]||0,ch=D.fit[j]||0,ra=D.form[j],fw=tlFormWord(ra,ch),w=WELLNESS[k],r=fut?null:tlReady(w),its=(D.items&&D.items[k])||[];
   let h='<div style="display:flex;align-items:center;font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.04em;"><span style="flex:1;">'+dl.toUpperCase()+(fut?' &middot; PROJECTED':'')+'</span>'+(pin?'<button id="tl-tip-x" title="Close" style="border:none;background:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px;">&times;</button>':'')+'</div>'
     +'<div style="display:flex;gap:10px;margin:2px 0 4px;"><span>Acute <b style="color:#E53935;">'+Math.round(ac)+'</b></span><span>Chronic <b style="color:#1E88E5;">'+Math.round(ch)+'</b></span><span>Ratio <b style="color:'+(fw[1]==='var(--muted)'?'var(--text)':fw[1])+';">'+(ch>=30&&ra!=null?ra.toFixed(2):'&ndash;')+'</b></span></div>';
+  D.races.filter(x=>x.day===k).forEach(x=>{h+='<div style="border-top:1px solid var(--border);padding-top:4px;margin-top:2px;display:flex;gap:6px;align-items:baseline;"><b style="flex:1;min-width:0;">\u{1F3C1} '+x.pri+' race: '+_secEsc(x.text)+'</b>'+ciUrlLink(x.url)+'</div>';});   // 15 Dec
   if(r!=null)h+='<div style="border-top:1px solid var(--border);padding-top:4px;margin-top:2px;"><b style="color:'+tlReadyCol(r)+';">Check-in '+tlReadyWord(r)+'</b><div style="color:var(--muted);">'+tlCkParts(w).join('<br>')+'</div></div>';
   else if(!fut)h+='<div style="border-top:1px solid var(--border);padding-top:4px;margin-top:2px;color:var(--muted);">No check-in</div>';
   let tot=0;const rows=its.map((it,n)=>{let ttl,sub,col;tot+=it.load||0;
@@ -21523,7 +21531,7 @@ function sznRender(){
          +(has===2&&prv>0?' &middot; season '+trSeasonLbl(y-1)+' at the same point: '+Math.round(prv)+' <b style="color:'+(pct>=0?'#27ae60':'#e67e22')+';">('+(pct>0?'+':'')+pct+'%)</b>':'');
      })()
      +(nx?'<br><span style="color:var(--muted);">Next week: '+SZN_T[nx.t][0]+', target about '+nx.tgt+'.</span>':'')
-     +(up.length?'<br>Coming up: '+up.map(r=>'<span style="white-space:nowrap;">\u{1F3C1}<b style="color:'+(r.pri==='A'?'#c0392b':r.pri==='B'?'#d35400':'#7f8c8d')+';">'+r.pri+'</b> '+_secEsc(r.text)+' <span style="color:var(--muted);">'+sznFmtD(r.day)+'</span></span>').join(' &middot; '):'')
+     +(up.length?'<br>Coming up: '+up.map(r=>'<span style="white-space:nowrap;">\u{1F3C1}<b style="color:'+(r.pri==='A'?'#c0392b':r.pri==='B'?'#d35400':'#7f8c8d')+';">'+r.pri+'</b> '+_secEsc(r.text)+' <span style="color:var(--muted);">'+sznFmtD(r.day)+'</span> '+ciUrlLink(r.url)+'</span>').join(' &middot; '):'')
      +'</div>';}
   /* timeline */
   const mx=Math.max(1,...W.map(x=>Math.max(x.tgt||0,x.act+x.pl)))*1.08,H=120;
@@ -21559,7 +21567,7 @@ function sznRender(){
   {const x=sel,st=sznStat(x);
    h+='<div style="padding:10px;border-radius:8px;background:var(--s2);border:1px solid var(--border);border-left:5px solid '+SZN_T[x.t][2]+';">'
      +'<div style="font-size:13px;font-weight:800;margin-bottom:2px;">Week of '+sznFmtD(x.w,{weekday:'short',day:'numeric',month:'short'})+' &middot; '+SZN_T[x.t][0]+' week &middot; <span style="color:'+SZN_BLK[x.blk][1]+';">'+SZN_BLK[x.blk][0]+'</span></div>'
-     +(x.races.length?'<div style="font-size:12px;font-weight:700;margin-bottom:4px;">'+x.races.map(r=>'\u{1F3C1} '+r.pri+' race: '+_secEsc(r.text)+' ('+sznFmtD(r.day,{weekday:'short',day:'numeric',month:'short'})+')').join(' &middot; ')+'</div>':'')
+     +(x.races.length?'<div style="font-size:12px;font-weight:700;margin-bottom:4px;">'+x.races.map(r=>'\u{1F3C1} '+r.pri+' race: '+_secEsc(r.text)+' ('+sznFmtD(r.day,{weekday:'short',day:'numeric',month:'short'})+') '+ciUrlLink(r.url)).join(' &middot; ')+'</div>':'')
      +'<div style="font-size:12px;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'+(x.tgt!=null?'<label style="display:flex;align-items:center;gap:5px;">Target <input id="szn-tgt" type="number" inputmode="numeric" min="0" max="5000" value="'+(x.tov?x.tgt:'')+'" placeholder="'+x.auto+'" style="'+IN+'width:80px;"></label>'+(x.tov?'<span style="color:var(--muted);">(auto '+x.auto+')</span>':'<span style="color:var(--muted);">(auto)</span>')+' &middot; ':'')+'done '+x.act+(x.pl?' &middot; planned '+x.pl:'')+(x.past&&x.plan?' &middot; plan was '+x.plan:'')+(x.nilD?' &middot; '+x.nilD+' nil day'+(x.nilD>1?'s':''):'')+(x.tgt?' &middot; <b style="color:'+st.col+';">'+st.txt+'</b>':'')+'</div>';
    const CHP=(col,lbl,txt,L,X)=>'<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:10px;background:var(--s1);border:1px solid var(--border);border-left:4px solid '+col+';font-size:11px;margin:2px 4px 2px 0;"><span style="font-size:9px;font-weight:800;color:'+col+';">'+lbl+'</span>'+txt+(L?' <span style="color:var(--muted);">'+L+'</span>':'')+(X||'')+'</span>';
    x.days.forEach(k=>{
