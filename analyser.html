@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_97">
+<meta name="br-build" content="Analyser_261215_98">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17099,7 +17099,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
     + '<div id="_tr_rate"></div>'
     + '<div id="_tr_table"></div>'
     + '<div id="_tr_chartbox" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">'
-    + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;"><div id="_tr_ctitle" style="font-size:13px;font-weight:700;"></div><div id="_tr_bands" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div></div>'
+    + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;"><div id="_tr_ctitle" style="font-size:13px;font-weight:700;"></div><div id="_tr_bands" style="width:100%;"></div></div>'
     + '<div id="_tr_wrap" style="position:relative;height:300px;">'
     + '<canvas id="_tr_cv" style="position:absolute;inset:0;width:100%;height:100%;cursor:default;"></canvas>'
     + '<div id="_tr_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:11px;line-height:1.45;white-space:nowrap;z-index:2;"></div>'
@@ -17344,8 +17344,12 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
     const avail = Object.keys(byBand).sort((a, b) => a - b);
     if (!ui.bands || !ui.bands.some(b => avail.includes(String(b)))) ui.bands = avail.slice().sort((a, b) => bandSess[b] - bandSess[a]).slice(0, 3).map(String);
     const sel = ui.bands.map(String).filter(b => avail.includes(b));
-    $('_tr_bands').innerHTML = (avail.length ? '<span style="font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--muted);margin-right:2px;">SPM</span>' : '')
-      + avail.map(b => { const on = sel.includes(b), c = bandCol(b); return '<button class="filt-chip" data-b="' + b + '" style="text-transform:none;' + (on ? 'background:' + c + ';color:#fff;' : '') + '">' + bandLbl(b) + ' <span style="opacity:.7;">' + bandSess[b] + '</span></button>'; }).join('');
+    /* 15 Dec: the rate bands as one joined strip (was a button each, wrapping over 3 rows on a phone).
+       Picked = filled in the band's line colour; not picked = white with a thin colour line. */
+    $('_tr_bands').innerHTML = avail.length ? '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:12px;font-weight:800;flex-shrink:0;">Rate</span>'
+      + '<div style="display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:8px;border:1px solid var(--border);max-width:100%;">'
+      + avail.map((b, i) => { const on = sel.includes(b), c = bandCol(b); return '<button data-b="' + b + '" title="' + bandLbl(b) + ' spm: ' + bandSess[b] + ' session' + (bandSess[b] === 1 ? '' : 's') + '" style="flex:0 0 auto;min-width:44px;padding:6px 6px 4px;border:none;' + (i ? 'border-left:1px solid var(--border);' : '') + 'background:' + (on ? c : 'var(--s1)') + ';color:' + (on ? '#fff' : 'var(--text)') + ';font:800 12px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer;box-shadow:inset 0 -3px 0 ' + c + ';">' + bandLbl(b).replace(/\s/g, '') + '</button>'; }).join('')
+      + '</div><span style="font-size:11px;flex-shrink:0;">spm</span></div>' : '';
     $('_tr_bands').querySelectorAll('[data-b]').forEach(el => {
       el.onclick = () => { const b = el.dataset.b, cur = ui.bands.map(String); ui.bands = cur.includes(b) ? cur.filter(x => x !== b) : cur.concat([b]); if (!ui.bands.length) ui.bands = [b]; saveUI(); drawChart(); };
     });
