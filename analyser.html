@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_94">
+<meta name="br-build" content="Analyser_261215_95">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19700,7 +19700,8 @@ function anWeightOn(dayK){const ks=Object.keys(WELLNESS).filter(k=>WELLNESS[k]&&
 function anWellOpen(day){
   document.getElementById('an-well')?.remove();
   const today=_dayKey(Date.now()),k=(typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=today)?day:today,cur=WELLNESS[k]||{},st={sleep:+cur.sleep||0,sore:+cur.sore||0,energy:+cur.energy||0},auto={...(cur.auto||{})};
-  const ov=document.createElement('div');ov.id='an-well';
+  const ov=document.createElement('div');ov.id='an-well';ov.dataset.day=k;
+  ['pointerdown','input','focusin'].forEach(ev=>ov.addEventListener(ev,()=>{ov.dataset.touched='1';}));   // 15 Dec: touched = stop refreshing it
   ov.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;';
   const ROWS=[['sleep','SLEEP','poor','great'],['sore','SORENESS','none','very sore'],['energy','ENERGY','flat','great']];
   const IN='width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:2px solid #c7c7cc;background:#fff;color:#000;font:700 16px -apple-system,Roboto,sans-serif;';
@@ -19760,6 +19761,51 @@ function anWellFlush(){
   }).then(ok=>{if(ok!==false){try{localStorage.removeItem('br_well_dirty');}catch(e){}}}).catch(()=>{}).finally(()=>{_anWellBusy=false;});
 }
 try{document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(anWellFlush,1500);});setTimeout(anWellFlush,4000);}catch(e){}
+/* 15 Dec: CHECK-IN READY ON OPENING. On opening the Analyser and on coming back to it:
+   the check-in is read again from Drive (what the phone saved), and if Garmin is linked
+   (Pro) the Analyser asks Garmin itself (the Worker's /gc/well), the same way as the phone,
+   so it is filled even when the phone was not opened today. Garmin fills blanks only:
+   every 10 min until today's sleep score is in, then every 3 h. A check-in that is open
+   but not touched picks the values up as they arrive. */
+let _anWellPullT=0;
+async function anWellPull(force){
+  try{if(!AnalyserDrive.isSignedIn())return;}catch(e){return;}
+  if(!force&&Date.now()-_anWellPullT<60000)return;_anWellPullT=Date.now();
+  let ch=false;
+  try{const cur=await AnalyserDrive.pullPrefs();if(cur&&cur.wellness&&typeof cur.wellness==='object'&&!Array.isArray(cur.wellness)){const b=JSON.stringify(WELLNESS);WELLNESS=tlMerge(WELLNESS,cur.wellness);if(JSON.stringify(WELLNESS)!==b){ch=true;try{localStorage.setItem('br_wellness',JSON.stringify(WELLNESS));}catch(e){}}}}catch(e){}
+  try{if(await anGcPullWell())ch=true;}catch(e){}
+  if(ch){anWellBtnRefresh();tlRenderSoon();anWellModalRefresh();}
+}
+async function anGcPullWell(){
+  let pro=false;try{pro=isPro();}catch(e){}
+  if(!pro||!gcIsOn())return 0;
+  const today=_dayKey(Date.now()),tw=WELLNESS[today]||{},need=!(tw.sleepScore>0);
+  const last=+(localStorage.getItem('br_gc_well_t')||0);
+  if(Date.now()-last<(need?600000:3*3600000))return 0;
+  const r=await fetch(GC_WORKER+'/gc/well?link='+gcLink(),{cache:'no-store'});if(!r.ok)return 0;
+  const d=await r.json();try{localStorage.setItem('br_gc_well_t',String(Date.now()));}catch(e){}
+  const days=(d&&d.days)||{};let n=0;
+  const sc=v=>{if(v&&typeof v==='object')v=v.value!=null?v.value:(v.overall&&v.overall.value!=null?v.overall.value:null);v=+v;return v>0&&v<=100?v:0;};
+  Object.keys(days).forEach(k=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k))return;
+    const w={...(days[k]||{})},cur=WELLNESS[k]||{},add={};
+    w.sleepScore=sc(w.sleepScore)||sc(w.overallSleepScore)||sc(w.sleepScores);
+    if(!(w.sleepMin>0)){const sec=+(w.sleepSec||w.durationInSeconds||w.sleepTimeSeconds||0);if(sec>0)w.sleepMin=sec/60;}
+    if(!(cur.rhr>0)&&w.rhr>0)add.rhr=Math.round(w.rhr);
+    if(!(cur.hrv>0)&&w.hrv>0)add.hrv=Math.round(w.hrv);
+    if(!(cur.sleep>0)&&w.sleepScore>0){const s=w.sleepScore;add.sleep=s>=90?5:s>=80?4:s>=60?3:s>=40?2:1;add.sleepScore=Math.round(s);if(w.sleepMin>0)add.sleepH=+(w.sleepMin/60).toFixed(1);}
+    else if(!(cur.sleep>0)&&w.sleepMin>60){const h=w.sleepMin/60;add.sleep=h>=8?5:h>=7?4:h>=6?3:h>=5?2:1;add.sleepH=+h.toFixed(1);}
+    else if(cur.sleep>0){if(!(cur.sleepScore>0)&&w.sleepScore>0)add.sleepScore=Math.round(w.sleepScore);if(!(cur.sleepH>0)&&w.sleepMin>60)add.sleepH=+(w.sleepMin/60).toFixed(1);}
+    if(!Object.keys(add).length)return;
+    const au={...(cur.auto||{})};['sleep','rhr','hrv'].forEach(f=>{if(add[f]!=null)au[f]='garmin';});
+    WELLNESS={...WELLNESS,[k]:{...cur,...add,auto:au,src:cur.src||'garmin',rev:Date.now()}};n++;
+  });
+  if(n){try{localStorage.setItem('br_wellness',JSON.stringify(WELLNESS));localStorage.setItem('br_well_dirty','1');}catch(e){}anWellFlush();}
+  return n;
+}
+function anWellModalRefresh(){const m=document.getElementById('an-well');if(m&&!m.dataset.touched&&m.dataset.day){try{anWellOpen(m.dataset.day);}catch(e){}}}
+try{setTimeout(()=>anWellPull(1),3000);setTimeout(()=>anWellPull(1),15000);   /* again at 15 s: sign-in and Pro may not be known at 3 s */
+  setInterval(()=>{if(!document.hidden)anWellPull();},600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(anWellPull,800);});}catch(e){}
 function tlRenderSoon(){clearTimeout(_tlRenderT);_tlRenderT=setTimeout(()=>{try{renderLoadPanel();}catch(e){console.error(e);}},60);}
 function renderLoadPanel(){
   try{sqlRender();}catch(e){}
