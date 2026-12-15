@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_100">
+<meta name="br-build" content="Analyser_261215_101">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16776,7 +16776,7 @@ function trPerWireSS(el, done) {
 /* ══ 4 Dec: ERG TRENDS - erg sessions over time, grouped with similar ones (test pieces, the same interval
    pattern, steady rows by length). Pace, watts, watts per kg (weight from the session or the daily check-in),
    rate, heart rate, watts per heartbeat, drag factor, and watts at the same stroke rate. ══ */
-const ERG_TV = 2, ERG_STD_D = [500, 1000, 2000, 5000, 6000, 10000, 21097, 42195], ERG_STD_T = [60, 240, 1200, 1800, 3600];
+const ERG_TV = 3, ERG_STD_D = [500, 1000, 2000, 5000, 6000, 10000, 21097, 42195], ERG_STD_T = [60, 240, 1200, 1800, 3600];
 function ergDigest(conv) {
   const sum = (conv && conv.sum) || {}, E = sum.erg || {}, st = (conv.strokes || []);
   const iv = Array.isArray(E.intervals) ? E.intervals.filter(r => (r.time || 0) > 0 || (r.dist || 0) > 0) : [];
@@ -16808,7 +16808,7 @@ function ergDigest(conv) {
   const watts = avgW || (pace > 0 ? 2.8 / Math.pow(pace / 500, 3) : null);
   return { ev: ERG_TV, kind, lab, t: Date.parse(sum.start_time) || 0, dur: Math.round(wt), dist: Math.round(wd), p: pace ? +pace.toFixed(1) : null, w: watts ? Math.round(watts) : null,
     r: mean(R) ? +mean(R).toFixed(1) : (+sum.avg_rate_spm || null), hr: avgHr ? Math.round(avgHr) : null, df: E.dragFactor != null ? +E.dragFactor : null,
-    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, pd: ergPowerDur(st) };
+    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, ...ergPowerDur(st) };
 }
 /* 15 Dec: POWER CURVE. The best average watts the rower held for each length of
    time (10 s to 60 min) in one session, with the rate, drive length and distance
@@ -16844,8 +16844,22 @@ function ergPowerDur(st) {
     const r = tw('r'), l = tw('l'), d = tw('d');
     out[D] = [Math.round(best.w), r ? +r.toFixed(1) : null, l ? +l.toFixed(2) : null, d ? +d.toFixed(1) : null];
   });
-  return out;
+  /* 15 Dec: the whole curve - best watts at every step of ERG_PC_T up to the longest
+     unbroken stretch (pc, watts by grid index), and that full stretch (pcE = [s, W]) */
+  const pc = [], segT = segs.map(S => S.reduce((a, q) => a + q.dt, 0)), lg = Math.max(0, ...segT);
+  for (const D of ERG_PC_T) {
+    if (D > lg * 0.98) break;
+    let bw = 0;
+    segs.forEach(S => { let i = 0, T = 0, E = 0; for (let j = 0; j < S.length; j++) { T += S[j].dt; E += S[j].dt * S[j].w; while (i < j && T - S[i].dt >= D) { T -= S[i].dt; E -= S[i].dt * S[i].w; i++; } if (T >= D * 0.98 && T <= D * 1.25 && E / T > bw) bw = E / T; } });
+    pc.push(Math.round(bw) || null);
+  }
+  let pcE = null; segs.forEach((S, i) => { if (segT[i] === lg && lg > 0) pcE = [Math.round(lg), Math.round(S.reduce((a, q) => a + q.dt * q.w, 0) / lg)]; });
+  return { pd: out, pc, pcE };
 }
+/* 15 Dec: the steps of the full power curve: from 10 s, each about 8% longer, to 4 h */
+const ERG_PC_T = (() => { const a = []; for (let t = 10; t <= 14400; t *= 1.08) { const r = Math.round(t); if (!a.length || r > a[a.length - 1]) a.push(r); } return a; })();
+/* a session's curve as [[s, W]] out to its full length */
+function ergPcPts(e) { if (!e || !Array.isArray(e.pc)) return []; const o = []; e.pc.forEach((w, i) => { if (w) o.push([ERG_PC_T[i], w]); }); if (e.pcE && (!o.length || e.pcE[0] > o[o.length - 1][0])) o.push(e.pcE); return o; }
 /* the usual shape of the curve: Paul's law, about 5 s/500m slower each time the
    distance doubles. As a power-law slope k (watts ~ time^k) at pace p s/500m. */
 function ergPaulK(w) { const p = 500 * Math.cbrt(2.8 / w); return 3 * Math.log(p / (p + 5)) / Math.log(2 * (p + 5) / p); }
@@ -17053,22 +17067,32 @@ function ergPdDraw(host, all, rg, ui) {
   cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   const cs = getComputedStyle(document.body), txc = cs.getPropertyValue('--text') || '#222', bd = cs.getPropertyValue('--border') || '#ccc';
   const L = 50, Rr = 16, T = 12, B = 28, pw = W - L - Rr, ph = H - T - B;
-  const vals = Ds.map(D => best[D].v[0]).concat(Ds.map(D => prev[D]).filter(v => v)).concat(sel ? Ds.map(D => sel.pd[D] ? sel.pd[D][0] : null).filter(v => v) : []);
+  /* 15 Dec: full curves, not just the marked times. Best = the highest of the period's
+     sessions at every step, out to the longest session; the season before the same way. */
+  const envOf = S => { const m = new Map(); S.forEach(e => ergPcPts(e).forEach(([t, w]) => { if (!(m.get(t) >= w)) m.set(t, w); })); const o = [...m.entries()].sort((a, b) => a[0] - b[0]); for (let i = o.length - 2; i >= 0; i--) if (o[i][1] < o[i + 1][1]) o[i][1] = o[i + 1][1]; return o; };
+  const bestC = envOf(P), prevC = sm ? envOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])) : [], selC = sel ? ergPcPts(sel) : [];
+  const tMax = Math.max(ERG_PD_T[2], ...bestC.map(p => p[0]), ...selC.map(p => p[0]));
+  const vals = bestC.map(p => p[1]).concat(prevC.filter(p => p[0] <= tMax).map(p => p[1]), selC.map(p => p[1]), Ds.map(D => best[D].v[0]));
   let v0 = Math.min(...vals), v1 = Math.max(...vals); const pad = (v1 - v0) * 0.12 || 20; v0 = Math.max(0, v0 - pad); v1 += pad;
-  const t0 = Math.log(ERG_PD_T[0]), t1 = Math.log(ERG_PD_T[ERG_PD_T.length - 1]);
+  const t0 = Math.log(ERG_PC_T[0]), t1 = Math.log(tMax);
   const sx = D => L + (Math.log(D) - t0) / (t1 - t0) * pw, sy = v => T + ph - (v - v0) / (v1 - v0) * ph;
   x.font = '11px -apple-system,sans-serif'; x.fillStyle = txc; x.strokeStyle = bd; x.lineWidth = 1; x.textAlign = 'right'; x.textBaseline = 'middle';
   for (let i = 0; i <= 4; i++) { const v = v0 + (v1 - v0) * i / 4, y = sy(v); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(Math.round(v) + ' W', L - 6, y); }
   x.textAlign = 'center'; x.textBaseline = 'top';
-  ERG_PD_T.forEach(D => { const X = sx(D); x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke(); x.fillText(ergPdLbl(D), X, T + ph + 7); });
+  const TK = ERG_PD_T.concat([7200, 10800]).filter(D => D <= tMax * 1.001);
+  TK.forEach(D => { const X = sx(D); x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke(); x.textAlign = X > L + pw - 24 ? 'right' : 'center'; x.fillText(ergPdLbl(D), X > L + pw - 24 ? L + pw : X, T + ph + 7); });
+  if (tMax > TK[TK.length - 1] * 1.25) { x.textAlign = 'right'; x.fillText(fmtTime(tMax), L + pw, T + ph + 7); }
   x.save(); x.beginPath(); x.rect(L, T - 4, pw, ph + 8); x.clip();
-  if (fit) { x.setLineDash([6, 5]); x.strokeStyle = txc; x.lineWidth = 1.5; x.beginPath(); ERG_PD_T.forEach((D, i) => { const y = sy(fit.ref(D)); i ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); }
-  const line = (get, col, lw) => { x.strokeStyle = col; x.fillStyle = col; x.lineWidth = lw; x.beginPath(); let f = 1; Ds.forEach(D => { const v = get(D); if (!v) return; f ? x.moveTo(sx(D), sy(v)) : x.lineTo(sx(D), sy(v)); f = 0; }); x.stroke(); Ds.forEach(D => { const v = get(D); if (!v) return; x.beginPath(); x.arc(sx(D), sy(v), lw + 2, 0, Math.PI * 2); x.fill(); }); };
-  if (Object.keys(prev).length) line(D => prev[D], '#8e8e93', 1.5);
-  if (sel) line(D => sel.pd[D] && sel.pd[D][0], '#1E88E5', 2);
-  line(D => best[D].v[0], '#c0392b', 2.5);
+  if (fit) { x.setLineDash([6, 5]); x.strokeStyle = txc; x.lineWidth = 1.5; x.beginPath(); [ERG_PC_T[0], tMax].forEach((D, i) => { const y = sy(fit.ref(D)); i ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); }
+  const path = C => { x.beginPath(); C.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); };
+  /* a tapped session: its curve, with the area under it shaded out to its full length */
+  if (selC.length) { path(selC); x.lineTo(sx(selC[selC.length - 1][0]), T + ph); x.lineTo(sx(selC[0][0]), T + ph); x.closePath(); x.fillStyle = 'rgba(30,136,229,.18)'; x.fill(); }
+  if (prevC.length) { path(prevC.filter(p => p[0] <= tMax)); x.strokeStyle = '#8e8e93'; x.lineWidth = 1.5; x.stroke(); }
+  if (selC.length) { path(selC); x.strokeStyle = '#1E88E5'; x.lineWidth = 2; x.stroke(); }
+  if (bestC.length) { path(bestC); x.strokeStyle = '#c0392b'; x.lineWidth = 2.5; x.stroke(); }
+  x.fillStyle = '#c0392b'; Ds.forEach(D => { x.beginPath(); x.arc(sx(D), sy(best[D].v[0]), 3.5, 0, Math.PI * 2); x.fill(); });
   x.restore();
-  x.font = 'bold 11px -apple-system,sans-serif'; x.fillStyle = '#c0392b'; x.textBaseline = 'bottom';
+  x.font = 'bold 11px -apple-system,sans-serif'; x.fillStyle = '#c0392b'; x.textBaseline = 'bottom'; x.textAlign = 'center';
   Ds.forEach(D => x.fillText(best[D].v[0], sx(D), sy(best[D].v[0]) - 7));
 }
 /* the On the water / Erg switch at the top of Trends */
