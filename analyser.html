@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261210_90">
+<meta name="br-build" content="Analyser_261215_91">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19308,6 +19308,7 @@ function tlDaily(){
   for(let k=todayK;k<=endK;k=tlAddDays(k,1)){
     if(k===todayK&&sessDays[k])continue;            // today already rowed: the session counts, not the plan
     tlPlanFor(k).forEach(p=>{add(k,p.load);push(k,{load:p.load,c:'plan',erg:p.w.venue==='erg',p,ts:new Date(k+'T23:00:00').getTime()});planned++;});
+    {const dl=sznDayLoadUsed(k);if(dl){add(k,dl);push(k,{load:dl,c:'plan',erg:false,dl:1,ts:new Date(k+'T23:00:00').getTime()});planned++;}}   // 15 Dec: typed day load
   }
   const d=new Date(first+'T12:00:00'),end=new Date(endK+'T12:00:00');
   const lim=new Date(todayK+'T12:00:00');lim.setDate(lim.getDate()-400);if(d<lim)d.setTime(lim.getTime());
@@ -19740,6 +19741,7 @@ function tlTipShow(seg,cx,cy,pin){   // 30 Nov: one box per day - acute, chronic
     if(it.x){const p=it.x.p;ttl=p.name||(p.erg?'Erg':'Row');sub=new Date(p.approxTs).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})+' &middot; '+Math.round((p.durS||0)/60)+' min'+(p.distM?' &middot; '+(p.distM/1000).toFixed(1)+' km':'');col=TL_COL[it.c];
       const man=SESS_LOAD[tlSessKey(it.x)]||{};const te=tlTE(man);if(te)sub+='<br>'+tlWSpec(man.w||'garmin').n+' '+te;}
     else if(it.o){ttl=it.o.text||'Other workout';sub=(it.o.min?it.o.min+' min':'')+(it.o.rpe?' &middot; effort '+it.o.rpe:'');col=TL_COL.other;}
+    else if(it.dl){ttl='Planned load';sub='Typed on the day, no workout yet';col=TL_COL.water;}
     else{ttl=_wktDispName(it.p.w);sub='Planned &middot; '+it.p.min+' min &middot; effort '+it.p.rpe;col=it.erg?TL_COL.erg:TL_COL.water;}
     return '<div style="border-left:4px solid '+col+';padding-left:6px;margin-top:5px;'+(it.c==='plan'?'opacity:.75;':'')+'"><div style="display:flex;gap:6px;"><b style="flex:1;min-width:0;">'+_secEsc(ttl)+'</b><span>'+Math.round(it.load)+'</span></div><div style="color:var(--muted);font-size:11px;">'+sub+(it.src?' &middot; '+it.src:'')+'</div>'
       +(it.x?'<button data-tl-open="'+n+'" style="margin-top:3px;padding:4px 10px;border:none;border-radius:6px;background:'+col+';color:#fff;font-weight:800;font-size:11px;cursor:pointer;font-family:inherit;">Open session</button>':'')+'</div>';}).join('');
@@ -21160,15 +21162,23 @@ function sznPlanned(k,map,todayK){
   let L=0;
   if(!(k===todayK&&map.a[k]>0))tlPlanFor(k).forEach(p=>{L+=p.load||0;});
   if(k>todayK){const e=tlItems()[k];if(e&&Array.isArray(e.list))e.list.forEach(x=>{L+=tlOtherLoad(x);});}
+  if(!(k===todayK&&map.a[k]>0))L+=sznDayLoadUsed(k);   // 15 Dec: typed day load
   return L;
 }
 /* 26 Nov: NIL DAYS - single days off (e.g. away Tue-Thu), prefs.seasonDays {day:{nil,rev}}.
    A week's target drops by 1/7 per nil day; 5 or more nil days count as a Nil week
    (no target, and the Return ramp after it). */
 function sznNilDay(k){const x=SZN_DY&&SZN_DY[k];return !!(x&&x.nil);}
-function sznNilToggle(k){SZN_DY={...(SZN_DY||{}),[k]:{nil:sznNilDay(k)?0:1,rev:Date.now()}};_sznDC=null;sznSave();renderStartupCalendar();}
+function sznNilToggle(k){SZN_DY={...(SZN_DY||{}),[k]:{...((SZN_DY||{})[k]||{}),nil:sznNilDay(k)?0:1,rev:Date.now()}};_sznDC=null;sznSave();renderStartupCalendar();}
+/* 15 Dec: a rough load typed straight on a day (Season plan, Load box), so the week's
+   loading can be planned before any workout is chosen. It counts until a workout, or an
+   other workout with a load, is planned on that day; then those count instead.
+   prefs.seasonDays {day:{load,rev}} */
+function sznDayLoad(k){try{const x=SZN_DY&&SZN_DY[k];return (x&&+x.load>0)?Math.round(+x.load):0;}catch(e){return 0;}}
+function sznDayLoadUsed(k){const L=sznDayLoad(k);if(!L)return 0;try{if(tlPlanFor(k).length)return 0;const e=tlItems()[k];if(e&&Array.isArray(e.list)&&e.list.some(x=>tlOtherLoad(x)>0))return 0;}catch(e){}return L;}
+function sznDayLoadSet(k,v){SZN_DY={...(SZN_DY||{}),[k]:{...((SZN_DY||{})[k]||{}),load:v,rev:Date.now()}};_sznDC=null;sznSave();renderStartupCalendar();}
 /* planned load of a past day: planned workouts + planned other workouts (not Garmin-logged ones) */
-function sznPlannedPast(k){let L=0;try{tlPlanFor(k).forEach(p=>{L+=p.load||0;});}catch(e){}const e=tlItems()[k];if(e&&Array.isArray(e.list))e.list.forEach(x=>{if(x.type==='other'&&!x.gid)L+=tlOtherLoad(x);});return L;}
+function sznPlannedPast(k){let L=0;try{tlPlanFor(k).forEach(p=>{L+=p.load||0;});}catch(e){}const e=tlItems()[k];if(e&&Array.isArray(e.list))e.list.forEach(x=>{if(x.type==='other'&&!x.gid)L+=tlOtherLoad(x);});return L+sznDayLoadUsed(k);}
 function sznFac(t){const f=SZN.f&&+SZN.f[t];return (f>0&&f<=3)?f:SZN_T[t][1];}
 function sznGrowPct(){const g=SZN.grow;return (g!=null&&g!==''&&+g>=0&&+g<=15)?+g:4;}
 /* the races that anchor build-ups: every A race (or, with none, the next race of any kind) */
@@ -21234,7 +21244,7 @@ function sznRender(){
   const keepX=(document.getElementById('szn-tl')||{}).scrollLeft;
   const W=M.weeks,cur=W.find(x=>x.cur)||W[0],sel=W.find(x=>x.w===_sznSel)||cur;
   const IN='padding:6px 8px;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;font-family:inherit;';
-  const SZN_INFO='Each column is a week. <b>Top bar</b> = training block. <b>Pill</b> = week type, tap to change it.\n<b>Solid</b> = done, <b>faded</b> = planned, <b>dashed box</b> = target.\n<b>Number</b> = done + planned: <span style="color:#27ae60;">on target</span>, <span style="color:#e67e22;">under</span> or <span style="color:#e74c3c;">over</span>.\nTap a week to see its days. Drag a workout onto a week or a day.\n<b>Nil</b> = a planned break: set a whole week from its pill, or single days with the <b>Nil</b> button on each day below. Each nil day takes 1/7 off the week\u2019s target; 5 or more make it a Nil week. The weeks after it ease back in as <b>Return</b> weeks: 1 nil week \u2192 85%; 2 \u2192 70%, 85%; 3 or more \u2192 60%, 75%, 90%.';
+  const SZN_INFO='Each column is a week. <b>Top bar</b> = training block. <b>Pill</b> = week type, tap to change it.\n<b>Solid</b> = done, <b>faded</b> = planned, <b>dashed box</b> = target.\n<b>Number</b> = done + planned: <span style="color:#27ae60;">on target</span>, <span style="color:#e67e22;">under</span> or <span style="color:#e74c3c;">over</span>.\nTap a week to see its days. Drag a workout onto a week or a day.\n<b>Load</b> box on a day = a rough load for that day, no workout needed. Planned workouts on that day replace it.\n<b>Nil</b> = a planned break: set a whole week from its pill, or single days with the <b>Nil</b> button on each day below. Each nil day takes 1/7 off the week\u2019s target; 5 or more make it a Nil week. The weeks after it ease back in as <b>Return</b> weeks: 1 nil week \u2192 85%; 2 \u2192 70%, 85%; 3 or more \u2192 60%, 75%, 90%.';
   const CYC_INFO='Load climbs through the loading weeks and drops in the recovery week, so the body absorbs the work. Each cycle starts about '+sznGrowPct()+'% higher until Peak.\n<b>3 weeks</b> suits masters rowers, who take longer to recover. <b>4 weeks</b> suits younger athletes with a long training history.';
   let h='<div class="sz-lhd" style="margin-bottom:8px;justify-content:flex-start;">Season plan'+ib(SZN_INFO)+'</div>'
     +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">'
@@ -21298,6 +21308,7 @@ function sznRender(){
      if(k>=M.todayK){
        if(!(k===M.todayK&&M.map.a[k]>0)){const ids=planIds(k);let from=0;tlPlanFor(k).forEach(p=>{dayL+=p.load;let ix=ids.indexOf(p.w.id,from);if(ix<0)ix=ids.indexOf(p.w.id);from=ix+1;   // 19 Nov: remove a planned workout here
          items.push(CHP(p.w.venue==='erg'?CAL_ERG_COL:CAL_WATER_COL,p.w.venue==='erg'?'ERG':'WATER',_secEsc(_wktDispName(p.w)),p.load,ix>=0?'<button data-sznprm="'+k+'|'+ix+'" title="Remove from the plan" style="border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 0 0 4px;line-height:1;">\u{1F5D1}</button>':''));});}
+       {const L=sznDayLoadUsed(k);if(L&&!(k===M.todayK&&M.map.a[k]>0)){dayL+=L;items.push(CHP('#7f8c8d','LOAD','Planned load',L));}}   // 15 Dec: typed day load
        if(k>M.todayK){const e=tlItems()[k];((e&&e.list)||[]).filter(o=>o.type==='other').forEach(o=>{const L=tlOtherLoad(o);dayL+=L;items.push(CHP(CI_OTHER_COL,'OTHER',_secEsc(o.text||'Other'),L||'',o.id?'<button data-sznorm="'+k+'|'+_secEsc(o.id)+'" title="Remove from the plan" style="border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 0 0 4px;line-height:1;">\u{1F5D1}</button>':''));});}
      }
      const evs=(()=>{const e=tlItems()[k];return ((e&&e.list)||[]).filter(o=>o.type==='event').concat(_wktCtx?[]:calSpanOf(k).map(o=>({...o,race:null,text:o.text+' (day '+o._dn+'/'+o._dt+')'})));})();
@@ -21306,6 +21317,7 @@ function sznRender(){
      h+='<div '+(k>=M.todayK?'data-szday="'+k+'" ':'')+'style="display:flex;align-items:flex-start;gap:8px;padding:4px 0;border-top:1px solid var(--border);font-size:12px;'+(k===M.todayK?'font-weight:700;':'')+(k<M.todayK?'opacity:.75;':'')+'">'
        +'<span style="width:58px;flex-shrink:0;padding-top:3px;">'+sznFmtD(k,{weekday:'short',day:'numeric'})+'</span>'
        +'<span style="flex:1;min-width:0;">'+(nil?'<span style="display:inline-block;padding:2px 8px;border-radius:10px;background:'+SZN_T.nil[2]+';color:#fff;font-size:11px;font-weight:800;margin:2px 4px 2px 0;">NIL DAY</span>':'')+ev+items.join('')+((!items.length&&!ev&&!nil)?'<span style="color:var(--muted);display:inline-block;padding-top:3px;">Rest</span>':'')+'</span>'
+       +(k>=M.todayK?(()=>{const T=sznDayLoad(k),U=sznDayLoadUsed(k);return '<input data-szdl="'+k+'" type="number" inputmode="numeric" min="0" max="3000" placeholder="Load" value="'+(T||'')+'" title="'+(T&&!U?'Not counted: workouts are planned on this day':'Type a rough load for this day. No workout needed. Planned workouts replace it.')+'" style="flex-shrink:0;width:62px;padding:2px 6px;background:var(--s1);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;font-family:inherit;'+(T&&!U?'text-decoration:line-through;opacity:.6;':'')+'">';})():'')
        +'<button data-sznil="'+k+'" title="'+(nil?'Back to a training day':'Mark as a nil day - a planned day off')+'" style="flex-shrink:0;border:1px solid '+(nil?SZN_T.nil[2]:'var(--border)')+';background:'+(nil?SZN_T.nil[2]:'transparent')+';color:'+(nil?'#fff':'var(--muted)')+';border-radius:8px;padding:2px 7px;font-size:10px;font-weight:800;cursor:pointer;font-family:inherit;">Nil</button>'
        +'<span style="width:40px;text-align:right;padding-top:3px;font-weight:800;">'+(dayL?Math.round(dayL):'')+'</span></div>';
    });
@@ -21345,6 +21357,7 @@ function sznRender(){
   el.querySelectorAll('[data-sznopen]').forEach(a=>{a.onclick=e=>{e.preventDefault();e.stopPropagation();const x=_sf[+a.dataset.sznopen-1];if(x&&x.f&&typeof _calOpen==='function')_calOpen(x.f,x.p||{},a);};});
   el.querySelectorAll('[data-sznprm]').forEach(b=>{b.onclick=e=>{e.stopPropagation();const [k,i]=b.dataset.sznprm.split('|');planRemove(k,+i);_sznDC=null;renderStartupCalendar();};});
   el.querySelectorAll('[data-sznil]').forEach(b=>{b.onclick=e=>{e.stopPropagation();sznNilToggle(b.dataset.sznil);};});
+  el.querySelectorAll('[data-szdl]').forEach(i=>{i.onclick=e=>e.stopPropagation();i.onchange=()=>sznDayLoadSet(i.dataset.szdl,Math.max(0,Math.min(3000,Math.round(+i.value||0))));});   // 15 Dec
   el.querySelectorAll('[data-sznorm]').forEach(b=>{b.onclick=e=>{e.stopPropagation();const v=b.dataset.sznorm,j=v.indexOf('|');calItemDelete(v.slice(0,j),v.slice(j+1));};});
   g('szn-cal').onclick=()=>{
     const k=sel.days.find(d=>d>=M.todayK)||sel.days[0];_calSel=k;
