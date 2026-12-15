@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_98">
+<meta name="br-build" content="Analyser_261215_99">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16861,6 +16861,14 @@ const ERG_MET = [
   { k: 'wpb', l: 'Watts per heartbeat', f: e => e.w && e.hr ? +(e.w / e.hr).toFixed(2) : null, s: v => v.toFixed(2) + ' W/bpm' },
   { k: 'wb', l: 'Watts at the same rate', f: (e, b) => e.wb && e.wb[b] != null ? e.wb[b] : null, s: v => Math.round(v) + ' W' }
 ];
+const ERG_MET_SH = { p: 'Pace', w: 'Watts', wkg: 'W/kg', r: 'Rate', hr: 'HR', wpb: 'W/beat', wb: 'W@rate' };
+/* 15 Dec: a joined strip of single-choice buttons; o = [[value, label, title]] */
+function ergStrip(lbl, o, cur, attr, unit) {
+  return '<div style="display:flex;align-items:center;gap:8px;width:100%;"><span style="font-size:12px;font-weight:800;flex-shrink:0;">' + lbl + '</span>'
+    + '<div style="display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:8px;border:1px solid var(--border);max-width:100%;">'
+    + o.map((x, i) => { const on = x[0] === cur; return '<button ' + attr + '="' + x[0] + '" title="' + (x[2] || x[1]) + '" style="flex:0 0 auto;padding:7px 8px;border:none;' + (i ? 'border-left:1px solid var(--border);' : '') + 'background:' + (on ? '#c0392b' : 'var(--s1)') + ';color:' + (on ? '#fff' : 'var(--text)') + ';font:800 12px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer;white-space:nowrap;">' + x[1] + '</button>'; }).join('')
+    + '</div>' + (unit ? '<span style="font-size:11px;flex-shrink:0;">' + unit + '</span>' : '') + '</div>';
+}
 async function showErgTrends(host) {
   if (!isPro()) { showTrendsModal(host, null, true); return; }
   if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
@@ -16907,9 +16915,10 @@ async function showErgTrends(host) {
     {const c = K.find(x => x.k === ui.g); $('_et_kinds').innerHTML = K.length ? trDropHtml('data-gsel', c ? c.l + ' (' + c.n + ')' : 'Session type', true, K.map(x => [x.k, x.l + ' (' + x.n + ')']), ui.g) : '';   // 15 Dec: a drop-down, not a button each
      const gs = $('_et_kinds').querySelector('[data-gsel]'); if (gs) gs.onchange = () => { ui.g = gs.value; saveUI(); draw(); };}
     $('_et_period').innerHTML = trPerHtml(ui.p, ergs.map(x => x.ts)); trPerWire($('_et_period'), p => { ui.p = p; saveUI(); draw(); }, draw);
-    $('_et_mets').innerHTML = ERG_MET.map(m => '<button class="filt-chip' + (m.k === ui.k ? ' on' : '') + '" data-k="' + m.k + '" style="text-transform:none;">' + m.l + '</button>').join('');
+    /* 15 Dec: metrics and rate bands as joined strips, picked one filled erg red (was a button each) */
+    $('_et_mets').innerHTML = ergStrip('Show', ERG_MET.map(m => [m.k, ERG_MET_SH[m.k] || m.l, m.l]), ui.k, 'data-k', '');
     let bh = '';
-    if (ui.k === 'wb') { const bs = {}; rows().forEach(e => Object.keys(e.wb || {}).forEach(b => bs[b] = (bs[b] || 0) + 1)); const B = Object.keys(bs).sort((a, b) => a - b); if (!B.includes(String(ui.b))) ui.b = B.sort((a, b) => bs[b] - bs[a])[0]; bh = '<span style="font-size:11px;color:var(--muted);align-self:center;">Rate</span>' + Object.keys(bs).sort((a, b) => a - b).map(b => '<button class="filt-chip' + (String(ui.b) === b ? ' on' : '') + '" data-b="' + b + '">' + b + '–' + (+b + 2) + '</button>').join(''); }
+    if (ui.k === 'wb') { const bs = {}; rows().forEach(e => Object.keys(e.wb || {}).forEach(b => bs[b] = (bs[b] || 0) + 1)); const B = Object.keys(bs).sort((a, b) => a - b); if (!B.includes(String(ui.b))) ui.b = B.sort((a, b) => bs[b] - bs[a])[0]; bh = ergStrip('Rate', Object.keys(bs).sort((a, b) => a - b).map(b => [b, b + '–' + (+b + 2), b + '–' + (+b + 2) + ' spm: ' + bs[b] + ' session' + (bs[b] === 1 ? '' : 's')]), String(ui.b), 'data-b', 'spm'); }
     $('_et_bands').innerHTML = bh;
     ov.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { ui.g = b.dataset.g; saveUI(); draw(); });
     ov.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { ui.p = b.dataset.p; saveUI(); draw(); });
