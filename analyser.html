@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_95">
+<meta name="br-build" content="Analyser_261215_96">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16735,12 +16735,29 @@ function trPerRange(p) {
 }
 /* the period chips: 3M 6M 1Y, a chip per season with sessions (newest first), All,
    and the season start setting */
+/* 15 Dec: one row - 3M 6M 1Y [Season v] All. The seasons, and the season start, are
+   in the Season drop-down (a button per season was too many on a phone). */
 function trPerHtml(cur, ts) {
   const ys = new Set([trSeasonOf(Date.now())]); (ts || []).forEach(t => { if (t > 0) ys.add(trSeasonOf(t)); });
   const Y = [...ys].sort((a, b) => b - a), ch = (k, l) => '<button class="filt-chip' + (k === cur ? ' on' : '') + '" data-p="' + k + '" style="text-transform:none;">' + l + '</button>';
+  const isS = /^S\d{4}$/.test(cur || '');
   return TR_PER.map(p => ch(p[0], p[0])).join('')
-    + '<span style="align-self:center;font-size:12px;font-weight:700;margin-left:6px;">Season</span>' + Y.map(y => ch('S' + y, trSeasonLbl(y))).join('')
-    + ch('All', 'All') + trSeasonSelHtml('margin-left:auto;');
+    + trDropHtml('data-psel', isS ? 'Season ' + trSeasonLbl(+cur.slice(1)) : 'Season', isS, Y.map(y => ['S' + y, 'Season ' + trSeasonLbl(y)]).concat([['ss', 'Season start date\u2026']]), isS ? cur : '')
+    + ch('All', 'All')
+    + '<div data-ssrow style="display:' + (window._trSSOpen ? 'flex' : 'none') + ';width:100%;">' + trSeasonSelHtml('') + '</div>';
+}
+/* a drop-down that looks like a filter button: solid blue when it is the one chosen */
+function trDropHtml(attr, label, on, opts, val) {
+  return '<span class="filt-chip' + (on ? ' on' : '') + '" style="position:relative;text-transform:none;display:inline-flex;align-items:center;gap:4px;">' + label + ' \u25BE'
+    + '<select ' + attr + ' style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;">'
+    + (val ? '' : '<option value="" selected disabled>' + label + '</option>')
+    + opts.map(o => '<option value="' + o[0] + '"' + (o[0] === val ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></span>';
+}
+/* wires the Season drop-down and the season start; setP(period) picks a period, done() re-renders */
+function trPerWire(el, setP, done) {
+  const s = el.querySelector('[data-psel]');
+  if (s) s.onchange = () => { if (s.value === 'ss') { window._trSSOpen = !window._trSSOpen; done(); return; } setP(s.value); };
+  trPerWireSS(el, done);
 }
 function trSeasonSelHtml(css) {
   const [sm, sd] = trSeasonSS().split('-').map(Number), MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -16887,8 +16904,9 @@ async function showErgTrends(host) {
   function kinds() { const c = {}, L = {}; done().forEach(e => { c[e.kind] = (c[e.kind] || 0) + 1; L[e.kind] = e.lab; }); return Object.keys(c).sort((a, b) => c[b] - c[a]).map(k => ({ k, n: c[k], l: L[k] })); }
   function chips() {
     const K = kinds(); if (!K.some(x => x.k === ui.g) && K.length) ui.g = K[0].k;
-    $('_et_kinds').innerHTML = K.map(x => '<button class="filt-chip' + (x.k === ui.g ? ' on' : '') + '" data-g="' + x.k + '" style="text-transform:none;">' + x.l + ' <span style="opacity:.6;">' + x.n + '</span></button>').join('');
-    $('_et_period').innerHTML = trPerHtml(ui.p, ergs.map(x => x.ts)); trPerWireSS($('_et_period'), draw);
+    {const c = K.find(x => x.k === ui.g); $('_et_kinds').innerHTML = K.length ? trDropHtml('data-gsel', c ? c.l + ' (' + c.n + ')' : 'Session type', true, K.map(x => [x.k, x.l + ' (' + x.n + ')']), ui.g) : '';   // 15 Dec: a drop-down, not a button each
+     const gs = $('_et_kinds').querySelector('[data-gsel]'); if (gs) gs.onchange = () => { ui.g = gs.value; saveUI(); draw(); };}
+    $('_et_period').innerHTML = trPerHtml(ui.p, ergs.map(x => x.ts)); trPerWire($('_et_period'), p => { ui.p = p; saveUI(); draw(); }, draw);
     $('_et_mets').innerHTML = ERG_MET.map(m => '<button class="filt-chip' + (m.k === ui.k ? ' on' : '') + '" data-k="' + m.k + '" style="text-transform:none;">' + m.l + '</button>').join('');
     let bh = '';
     if (ui.k === 'wb') { const bs = {}; rows().forEach(e => Object.keys(e.wb || {}).forEach(b => bs[b] = (bs[b] || 0) + 1)); const B = Object.keys(bs).sort((a, b) => a - b); if (!B.includes(String(ui.b))) ui.b = B.sort((a, b) => bs[b] - bs[a])[0]; bh = '<span style="font-size:11px;color:var(--muted);align-self:center;">Rate</span>' + Object.keys(bs).sort((a, b) => a - b).map(b => '<button class="filt-chip' + (String(ui.b) === b ? ' on' : '') + '" data-b="' + b + '">' + b + '–' + (+b + 2) + '</button>').join(''); }
@@ -17141,11 +17159,13 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   const digs = () => inView().map(w => ({ w, d: db[w.f.id] })).filter(x => x.d && x.d.v === TREND_V && !x.d.erg);
 
   function renderBoats() {
-    $('_tr_boats').innerHTML = groups.map(g => '<button class="filt-chip' + (g === ui.g ? ' on' : '') + '" data-g="' + g + '" style="text-transform:none;">' + gLabel(g) + ' <span style="opacity:.6;">' + gCount[g] + '</span></button>').join('');
+    /* 15 Dec: boats in one drop-down, most rowed first (a button each was too many) */
+    $('_tr_boats').innerHTML = trDropHtml('data-gsel', (sq ? '' : 'Boat: ') + gLabel(ui.g) + ' (' + gCount[ui.g] + ')', true, groups.slice().sort((a, b) => gCount[b] - gCount[a]).map(g => [g, gLabel(g) + ' (' + gCount[g] + ')']), ui.g);
+    {const gs = $('_tr_boats').querySelector('[data-gsel]'); if (gs) gs.onchange = () => { ui.g = gs.value; ui.bands = null; saveUI(); renderBoats(); draw(); scan(); };}
     $('_tr_boats').querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { ui.g = b.dataset.g; ui.bands = null; saveUI(); renderBoats(); draw(); scan(); }; });
   }
   function renderPeriods() {
-    $('_tr_period').innerHTML = trPerHtml(ui.p, water.map(w => w.ts)); trPerWireSS($('_tr_period'), () => { renderPeriods(); draw(); scan(); });
+    $('_tr_period').innerHTML = trPerHtml(ui.p, water.map(w => w.ts)); trPerWire($('_tr_period'), p => { ui.p = p; saveUI(); renderPeriods(); draw(); scan(); }, () => { renderPeriods(); draw(); scan(); });
     $('_tr_period').querySelectorAll('[data-p]').forEach(b => { b.onclick = () => { ui.p = b.dataset.p; saveUI(); renderPeriods(); draw(); scan(); }; });
   }
   function status() {
