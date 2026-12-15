@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_93">
+<meta name="br-build" content="Analyser_261215_94">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16738,12 +16738,14 @@ function trPerRange(p) {
 function trPerHtml(cur, ts) {
   const ys = new Set([trSeasonOf(Date.now())]); (ts || []).forEach(t => { if (t > 0) ys.add(trSeasonOf(t)); });
   const Y = [...ys].sort((a, b) => b - a), ch = (k, l) => '<button class="filt-chip' + (k === cur ? ' on' : '') + '" data-p="' + k + '" style="text-transform:none;">' + l + '</button>';
-  const [sm, sd] = trSeasonSS().split('-').map(Number), MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const SEL = 'padding:4px 6px;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;font-family:inherit;';
   return TR_PER.map(p => ch(p[0], p[0])).join('')
     + '<span style="align-self:center;font-size:12px;font-weight:700;margin-left:6px;">Season</span>' + Y.map(y => ch('S' + y, trSeasonLbl(y))).join('')
-    + ch('All', 'All')
-    + '<label style="display:flex;align-items:center;gap:4px;font-size:12px;margin-left:auto;" title="The day your season starts">Season starts <select data-ssd style="' + SEL + '">'
+    + ch('All', 'All') + trSeasonSelHtml('margin-left:auto;');
+}
+function trSeasonSelHtml(css) {
+  const [sm, sd] = trSeasonSS().split('-').map(Number), MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const SEL = 'padding:4px 6px;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;font-family:inherit;';
+  return '<label style="display:flex;align-items:center;gap:4px;font-size:12px;' + (css || '') + '" title="The day your season starts">Season starts <select data-ssd style="' + SEL + '">'
     + Array.from({ length: 31 }, (_, i) => '<option' + (i + 1 === sd ? ' selected' : '') + '>' + (i + 1) + '</option>').join('') + '</select><select data-ssm style="' + SEL + '">'
     + MO.map((n, i) => '<option value="' + (i + 1) + '"' + (i + 1 === sm ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>';
 }
@@ -21420,6 +21422,7 @@ function sznRender(){
     +'<label style="display:flex;align-items:center;gap:6px;max-width:100%;">Loading cycle <select id="szn-cyc" style="'+IN+'max-width:100%;min-width:0;">'
     +[[3,'3 weeks: Medium, Hard, Recovery'],[4,'4 weeks: Medium, Hard, Hard+, Recovery'],[2,'2 weeks: Hard, Recovery']].map(o=>'<option value="'+o[0]+'"'+(o[0]===M.L?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+ib(CYC_INFO)+'</label>'
     +'<label style="display:flex;align-items:center;gap:6px;" title="Your normal week. Auto = your chronic load now">Base week load'+ib('Your normal week&#8217;s load. Leave it blank to use your chronic load now (about '+Math.max(150,Math.round(M.chW))+').')+' <input id="szn-base" type="number" inputmode="numeric" min="0" max="5000" placeholder="auto '+Math.max(150,Math.round(M.chW))+'" value="'+(SZN.base>0?SZN.base:'')+'" style="'+IN+'width:96px;"></label>'
+    +'<span style="display:flex;align-items:center;gap:6px;font-weight:800;">Season '+trSeasonLbl(trSeasonOf(Date.now()))+trSeasonSelHtml('font-weight:400;')+'</span>'   // 15 Dec: the season, as in Trends
     +'<button id="szn-btp" class="filt-chip" style="font-size:13px;padding:7px 14px;margin-left:auto;">Block templates</button></div>'
     +'<details id="szn-setup"'+(window._sznSetupOpen?' open':'')+' style="margin:-4px 0 10px;font-size:12px;"><summary style="cursor:pointer;font-weight:700;padding:4px 0;">Set up week loads'+ib('Each week&#8217;s target = base week load (now <b>'+M.B+'</b>) \u00d7 the % for its week type. Growth is added each cycle in Base and Build.\nTo set one week&#8217;s target, tap the week and type it in.')+'</summary>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;">'+Object.keys(SZN_T).filter(k=>SZN_FIXED_T.indexOf(k)<0).map(k=>'<label style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="font-size:10px;font-weight:800;color:#fff;background:'+SZN_T[k][2]+';border-radius:8px;padding:1px 8px;">'+SZN_T[k][0]+'</span><span style="display:flex;align-items:center;gap:2px;"><input data-szf="'+k+'" type="number" inputmode="numeric" min="10" max="300" value="'+Math.round(sznFac(k)*100)+'" style="'+IN+'width:62px;text-align:right;">%</span><span style="font-size:10px;color:var(--muted);">\u2248 '+Math.round(M.B*sznFac(k))+'</span></label>').join('')
@@ -21433,6 +21436,13 @@ function sznRender(){
      +' &middot; <span style="color:'+SZN_BLK[cur.blk][1]+';font-weight:700;">'+SZN_BLK[cur.blk][0]+'</span>'+(T?' &middot; '+(wks===0?'race week':wks+' week'+(wks===1?'':'s')+' to the '+T.pri+' race ('+_secEsc(T.text)+')'):' &middot; no race set'+ib('Add a calendar event and mark it as an A race to line the cycles and blocks up with it.'))
      +'<br>Target about <b>'+cur.tgt+'</b> &middot; done '+cur.act+' &middot; still planned '+cur.pl+' &middot; <b style="color:'+st.col+';">'+st.txt+'</b>'
      +(st.gap>0&&cur.tgt&&(cur.act+cur.pl)/cur.tgt<0.85?ib('Add a session or lift an effort.'):st.gap<0&&(cur.act+cur.pl)/cur.tgt>1.15?ib('Drop or ease a session.'):'')
+     +(()=>{   // 15 Dec: this season so far, and last season to the same point
+       const y=trSeasonOf(Date.now()),a=_dayKey(trSeasonStart(y)),pa=_dayKey(trSeasonStart(y-1)),n=sznDays(a,M.todayK)+1,pb=tlAddDays(pa,n-1);
+       let cur=0,prv=0,has=0;M.D.days.forEach((k,i)=>{const v=M.D.load[i]||0;if(k>=a&&k<=M.todayK)cur+=v;if(k>=pa&&k<=pb){prv+=v;has=1;}if(k<=pa)has=2;});
+       const wk=Math.max(1,n/7),pct=prv>0?Math.round((cur/prv-1)*100):null;
+       return '<br>Season '+trSeasonLbl(y)+' (from '+sznFmtD(a)+'): load <b>'+Math.round(cur)+'</b> in '+Math.ceil(n/7)+' week'+(n>7?'s':'')+', about <b>'+Math.round(cur/wk)+'</b> a week'
+         +(has===2&&prv>0?' &middot; season '+trSeasonLbl(y-1)+' at the same point: '+Math.round(prv)+' <b style="color:'+(pct>=0?'#27ae60':'#e67e22')+';">('+(pct>0?'+':'')+pct+'%)</b>':'');
+     })()
      +(nx?'<br><span style="color:var(--muted);">Next week: '+SZN_T[nx.t][0]+', target about '+nx.tgt+'.</span>':'')
      +(up.length?'<br>Coming up: '+up.map(r=>'<span style="white-space:nowrap;">\u{1F3C1}<b style="color:'+(r.pri==='A'?'#c0392b':r.pri==='B'?'#d35400':'#7f8c8d')+';">'+r.pri+'</b> '+_secEsc(r.text)+' <span style="color:var(--muted);">'+sznFmtD(r.day)+'</span></span>').join(' &middot; '):'')
      +'</div>';}
@@ -21445,6 +21455,8 @@ function sznRender(){
     const ha=Math.round(x.act/mx*H),hp=Math.round(x.pl/mx*H),ht=x.tgt?Math.round(x.tgt/mx*H):0;
     const newBlk=x.blk!==lastBlk;lastBlk=x.blk;
     let opts='<option value="">Auto ('+SZN_T[x.rt][0]+')</option>';Object.keys(SZN_T).forEach(k=>{opts+='<option value="'+k+'"'+(x.ov&&x.t===k?' selected':'')+'>'+SZN_T[k][0]+'</option>';});
+    const ssY=trSeasonOf(new Date(x.days[6]+'T12:00:00').getTime()),ssNew=trSeasonOf(new Date(x.days[0]+'T12:00:00').getTime())!==ssY;   // 15 Dec: a new season starts this week
+    if(ssNew)h+='<div title="Season '+trSeasonLbl(ssY)+' starts" style="flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;"><div style="writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;font-weight:800;letter-spacing:.04em;white-space:nowrap;">SEASON '+trSeasonLbl(ssY)+'</div><div style="flex:1;width:3px;border-radius:2px;background:var(--text);"></div></div>';
     h+='<div data-szw="'+x.w+'" style="flex:0 0 '+SZN_COLW+'px;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;padding:4px 3px;border-radius:8px;cursor:pointer;border:2px solid '+(isSel?'var(--b)':(x.cur?'var(--muted)':'transparent'))+';background:'+(x.cur?'var(--s2)':'transparent')+';opacity:'+(x.past?'.7':'1')+';">'
       +'<div title="'+SZN_BLK[x.blk][0]+' block" style="height:5px;border-radius:3px;background:'+bc+';"></div>'
       +'<div style="font-size:9px;font-weight:800;letter-spacing:.04em;color:'+bc+';text-align:center;height:11px;white-space:nowrap;overflow:hidden;">'+(newBlk?SZN_BLK[x.blk][0].toUpperCase():'')+'</div>'
@@ -21503,6 +21515,7 @@ function sznRender(){
   g('szn-cyc').onchange=()=>{SZN={...SZN,cyc:+g('szn-cyc').value,rev:Date.now()};sznSave();renderStartupCalendar();};
   g('szn-base').onchange=()=>{const v=Math.max(0,Math.min(5000,Math.round(+g('szn-base').value||0)));SZN={...SZN,base:v,rev:Date.now()};sznSave();renderStartupCalendar();};
   g('szn-btp').onclick=btpOpen;
+  trPerWireSS(el,()=>{_sznDC=null;renderStartupCalendar();});   // 15 Dec: season start
   {const d=g('szn-setup');if(d)d.ontoggle=()=>{window._sznSetupOpen=d.open;};}
   el.querySelectorAll('[data-szf]').forEach(i=>{i.onchange=()=>{const v=Math.max(10,Math.min(300,Math.round(+i.value||0)));SZN={...SZN,f:{...(SZN.f||{}),[i.dataset.szf]:v/100},rev:Date.now()};sznSave();renderStartupCalendar();};});
   if(g('szn-grow'))g('szn-grow').onchange=()=>{const v=Math.max(0,Math.min(15,+g('szn-grow').value||0));SZN={...SZN,grow:v,rev:Date.now()};sznSave();renderStartupCalendar();};
