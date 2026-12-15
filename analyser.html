@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261215_96">
+<meta name="br-build" content="Analyser_261215_97">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17063,7 +17063,7 @@ function ergPdDraw(host, all, rg, ui) {
   Ds.forEach(D => x.fillText(best[D].v[0], sx(D), sy(best[D].v[0]) - 7));
 }
 /* the On the water / Erg switch at the top of Trends */
-function trModeChips(m) { return '<span style="display:flex;gap:4px;"><button class="filt-chip' + (m === 'water' ? ' on' : '') + '" data-trmode="water" style="text-transform:none;">On the water</button><button class="filt-chip' + (m === 'erg' ? ' on' : '') + '" data-trmode="erg" style="text-transform:none;">Erg</button></span>'; }
+function trModeChips(m) { return '<span style="display:flex;gap:4px;"><button class="filt-chip' + (m === 'water' ? ' on' : '') + '" data-trmode="water" style="text-transform:none;">On the water</button><button class="filt-chip' + (m === 'erg' ? ' on' : '') + '" data-trmode="erg" style="text-transform:none;' + (m === 'erg' ? 'background:#c0392b;color:#fff;box-shadow:0 3px 9px rgba(192,57,43,.45);' : '') + '">Erg</button></span>'; }
 function trModeWire(ov, host) {
   ov.querySelectorAll('[data-trmode]').forEach(b => b.onclick = () => { try { localStorage.setItem('br_tr_mode', b.dataset.trmode); } catch (e) {} if (host) delete host.dataset.on; if (b.dataset.trmode === 'erg') showErgTrends(host); else showTrendsModal(host, null, true); });
 }
@@ -26242,6 +26242,10 @@ body:has(#startup .sz-list) .hdr-search{display:flex;}
 #startup .sz-seg{display:inline-flex;padding:3px;border-radius:9px;background:var(--ov-line2);gap:2px;}
 #startup .sz-seg .filt-chip{height:30px!important;border:none!important;border-radius:7px!important;background:transparent!important;color:var(--ov-muted)!important;font-weight:500!important;}
 #startup .sz-seg .filt-chip.on{background:var(--ov-card)!important;color:var(--ov-text)!important;font-weight:600!important;box-shadow:0 1px 2px rgba(14,20,32,.14)!important;}
+/* 15 Dec: venue buttons in their own colours when picked - on water blue, erg red, squad purple */
+#startup .sz-seg #sz-mode-water.on{background:#007aff!important;color:#fff!important;}
+#startup .sz-seg #sz-mode-erg.on{background:#c0392b!important;color:#fff!important;}
+#startup .sz-seg #sz-mode-squad.on{background:#8e44ad!important;color:#fff!important;}
 #startup #sz-clear{text-transform:none;color:var(--ov-bin)!important;border-color:var(--ov-bin)!important;background:var(--ov-card)!important;}
 #startup #sz-clear:disabled{color:var(--ov-muted)!important;border-color:var(--ov-line)!important;opacity:.6;cursor:default;}
 #startup #sz-clear.live:hover{background:var(--ov-bin)!important;color:#fff!important;}
