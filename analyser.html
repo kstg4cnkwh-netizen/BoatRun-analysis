@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_125">
+<meta name="br-build" content="Analyser_261216_126">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -907,6 +907,7 @@ body.light .hdrname{color:#fff;}
     <div id="vidRecentBox" style="margin:6px 0;"></div>
     <div id="vidMatchBox" style="margin:6px 0;"></div>
     <div id="vidBody"></div>
+    <div id="ergPcBox" style="display:none;"></div>
   </div>
 
   <!-- Map (left) + Stroke data (right) -->
@@ -17362,7 +17363,7 @@ function ergPdDraw(host, all, rg, ui) {
     XL.forEach(e => { sl += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--border);font-size:13px;"><span style="width:78px;font-weight:700;">' + whenA(e) + '</span><span style="flex:1;">' + _secEsc(ergLabTxt(e.lab)) + ' &middot; ' + fmtTime(e.dur) + '</span><span style="width:84px;text-align:right;font-weight:700;">' + (e.dist > 0 ? Math.round(e.dist).toLocaleString() + ' m' : '') + '</span><button data-pdin="' + e.t + '" class="pdx-btn">Put back</button></div>'; }); }
   host.innerHTML = verdict + '<div style="position:relative;height:300px;"><canvas id="_pd_cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;"></canvas><div id="_pd_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s1);border:1px solid var(--border);border-left:4px solid #c0392b;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:2;"></div></div>'
     + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#c0392b;">\u25CF\u2014</b> Best in this period</span>' + (fit ? '<span><b style="color:#27ae60;">\u2014\u2014</b> Line along your peaks</span><span><b>- - -</b> Paul\u2019s law from your 2k <b>\u25C6</b></span>' : '') + (ui.p !== 'All' ? '<span><b style="color:#8e8e93;">\u2014\u2014</b> All-time best</span>' : '') + (pFit ? '<span><b style="color:#8e8e93;">\u00B7\u00B7\u00B7\u00B7</b> All-time peaks</span>' : '') + (sel ? '<span><b style="color:#1E88E5;">\u25CF\u2014</b> ' + dS(sel.t) + '</span>' : '') + '</div>'
-    + tb + sl
+    + tb + (ui.compact ? '' : sl)
     + '<div style="font-size:11px;line-height:1.45;margin-top:8px;">Best watts = the highest average power held for that long in one session (work \u00f7 time), not counting rests. Rate, drive length and metres per stroke are the averages over that same stretch. &ldquo;vs usual&rdquo; compares each time with the usual curve shape through your own curve: green = stronger there than your other times suggest.</div>';
   host.querySelectorAll('[data-pdx]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const t = +b.dataset.pdx; if (!confirm('Leave this session out of the power curve and PBs?\n\nUse it for intervals that were logged as one steady piece. You can put it back from the list.')) return; ergExclSet(t, true); if (ui.s === t) ui.s = null; ergPdDraw(host, all, rg, ui); try { document.activeElement && document.activeElement.blur(); } catch (e2) {} });
   host.querySelectorAll('[data-pdo]').forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); const e = (E.concat(XL)).find(q => q.t === +a.dataset.pdo), f = e && window._ergFileOf && window._ergFileOf(e); if (!f) return;
@@ -23141,6 +23142,30 @@ function vidOnMount(d){
   vidRenderBody();
   vidScanMatches();
   vidRenderRecent();
+  try { ergSessPcMount(d); } catch (e) { console.warn('ergSessPc', e); }
+}
+/* 16 Dec: an erg session shows its power curve where the video overlay goes: this session
+   (blue) against the best of its season (red, coloured by session) and your all-time best
+   (grey), with the 2k markers. Uses the erg sessions Trends has already analysed. */
+function ergSessPcMount(d) {
+  const erg = !!(d && d.sum && d.sum.session_mode === 'erg'), $ = id => document.getElementById(id);
+  ['vidAddBtn', 'vidRecentBox', 'vidMatchBox', 'vidBody'].forEach(id => { const el = $(id); if (el) el.style.display = erg ? 'none' : ''; });
+  const h2 = document.querySelector('#videosec .sec-hd h2'); if (h2) h2.textContent = erg ? 'Power curve' : 'Video Overlay';
+  const box = $('ergPcBox'); if (!box) return; box.style.display = erg ? '' : 'none';
+  if (!erg) { box.innerHTML = ''; return; }
+  if (!isPro()) { box.innerHTML = '<div style="padding:14px 4px;font-size:13px;">See this session on your power curve, against your season and all-time bests. Power curves are a Pro feature.</div>'; return; }
+  let dg = null; try { dg = ergDigest(d); } catch (e) {}
+  if (!dg || !dg.t || !dg.pd) { box.innerHTML = '<div style="padding:14px 4px;font-size:13px;">No power data in this session.</div>'; return; }
+  const db = trDB(), all = [], fidOf = new Map();
+  Object.keys(db).forEach(k => { const e = db[k] && db[k].e; if (e && e.ev === ERG_TV && e.t && Math.abs(e.t - dg.t) > 1000) { all.push(e); fidOf.set(e, k); } });
+  const nOther = all.length;
+  all.push(dg); c2PieceDigests().forEach(e => all.push(e));
+  window._ergFileOf = e => { const id = fidOf.get(e); if (!id) return null; const f = (AnalyserDrive.cachedList('RowSess_') || []).find(x => x.id === id); return { id, name: f ? f.name : '' }; };
+  const y = trSeasonOf(dg.t), host = document.createElement('div');
+  box.innerHTML = '<div style="font-size:13px;margin:4px 0 8px;">This session <b style="color:#1E88E5;">(blue)</b> against your best in season ' + trSeasonLbl(y) + ' <b style="color:#c0392b;">(red)</b> and your all-time best <b style="color:#8e8e93;">(grey)</b>.'
+    + (nOther < 3 ? ' <b>Open Trends \u203a Erg once</b> so all your erg sessions are analysed and compared here.' : '') + '</div>';
+  box.appendChild(host);
+  ergPdDraw(host, all, trPerRange('S' + y), { p: 'S' + y, s: dg.t, compact: 1 });
 }
 
 function vidTeardown(){
