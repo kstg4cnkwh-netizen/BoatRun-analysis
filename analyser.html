@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_127">
+<meta name="br-build" content="Analyser_261216_128">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17384,10 +17384,12 @@ function ergPdDraw(host, all, rg, ui) {
   const tMax = Math.max(ERG_PD_T[2], ...bestC.map(p => p[0]), ...selC.map(p => p[0]));
   const vals = bestC.map(p => p[1]).concat(prevC.filter(p => p[0] <= tMax).map(p => p[1]), selC.map(p => p[1]), Ds.map(D => best[D].v[0]));
   let v0 = Math.min(...vals), v1 = Math.max(...vals); const pad = (v1 - v0) * 0.12 || 20; v0 = Math.max(0, v0 - pad); v1 += pad;
+  /* 16 Dec: round watts on the scale (100, 200 ... or 50s, 25s), not odd numbers */
+  const vStep = [10, 20, 25, 50, 100, 200, 250, 500].find(q => (v1 - v0) / q <= 6) || 1000; v0 = Math.floor(v0 / vStep) * vStep; v1 = Math.ceil(v1 / vStep) * vStep;
   const t0 = Math.log(ERG_PC_T[0]), t1 = Math.log(tMax);
   const sx = D => L + (Math.log(D) - t0) / (t1 - t0) * pw, sy = v => T + ph - (v - v0) / (v1 - v0) * ph;
   x.font = '11px -apple-system,sans-serif'; x.fillStyle = txc; x.strokeStyle = bd; x.lineWidth = 1; x.textAlign = 'right'; x.textBaseline = 'middle';
-  for (let i = 0; i <= 4; i++) { const v = v0 + (v1 - v0) * i / 4, y = sy(v); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(Math.round(v) + ' W', L - 6, y); }
+  for (let v = v0; v <= v1 + 0.01; v += vStep) { const y = sy(v); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(Math.round(v) + ' W', L - 6, y); }
   x.textAlign = 'center'; x.textBaseline = 'top';
   const TK = ERG_PD_T.concat([7200, 10800]).filter(D => D <= tMax * 1.001);
   TK.forEach(D => { const X = sx(D); x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke(); x.textAlign = X > L + pw - 24 ? 'right' : 'center'; x.fillText(ergPdLbl(D), X > L + pw - 24 ? L + pw : X, T + ph + 7); });
