@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_131">
+<meta name="br-build" content="Analyser_261217_132">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19786,6 +19786,26 @@ function gapiOthers(acts,S,onSess,getList,setList,dayKey){
   Object.keys(touched).forEach(k=>setList(k,touched[k]));
   return n;
 }
+/* 17 Dec: a Garmin activity could come in as an other workout before the BoatRun session of the
+   same row reached this device (or Drive), and was only taken out on a later Garmin check, so the
+   row counted twice in the load. Now any Garmin other workout that overlaps a recorded session is
+   removed whenever the load or the calendar is worked out. Other activities (gym, run) stay. */
+function gcDropOnSess(S,getList,setList,dayKey){
+  const cut=Date.now()-60*86400e3,by={};let n=0;
+  S.forEach(x=>{if(!(x.start>cut))return;const k=dayKey(x.start);(by[k]=by[k]||[]).push([x.start-5*60000,x.start+(x.dur||0)*1000+5*60000]);});
+  Object.keys(by).forEach(k=>{
+    const L=getList(k),keep=L.filter(x=>{
+      if(!(x&&x.type==='other'&&x.gid!=null))return true;
+      const mm=/^(\d{1,2}):(\d{2})/.exec(String(x.time||''));if(!mm)return true;
+      const p=k.split('-').map(Number),t=new Date(p[0],p[1]-1,p[2],+mm[1],+mm[2]).getTime(),e=t+Math.max(1,+x.min||0)*60000;
+      return !by[k].some(([s,f])=>t<f&&e>s);
+    });
+    if(keep.length!==L.length){setList(k,keep);n++;}
+  });
+  return n;
+}
+/* the Analyser's own calendar only, from the session files it has listed */
+function gcDropOnSessA(){try{if(_wktCtx)return 0;return gcDropOnSess(tlFiles().filter(x=>x&&x.p&&x.p.approxTs).map(x=>({start:x.p.approxTs,dur:x.p.durS||0})),calItemsOf,calItemsSet,_dayKey);}catch(e){return 0;}}
 let _gapiBusy=false,_gapiLast=0;
 async function gapiSync(loud){
   const c=gapiCfg();if(!(gcLink()||(c.url&&c.key))||_gapiBusy)return;
@@ -20320,6 +20340,7 @@ try{setTimeout(()=>anWellPull(1),3000);setTimeout(()=>anWellPull(1),15000);   /*
 function tlRenderSoon(){clearTimeout(_tlRenderT);_tlRenderT=setTimeout(()=>{try{renderLoadPanel();}catch(e){console.error(e);}},60);}
 function renderLoadPanel(){
   try{sqlRender();}catch(e){}
+  gcDropOnSessA();   // 17 Dec
   const el=document.getElementById('sz-load');if(!el)return;
   const D=tlDaily(),n=D.ti+1,todayK=_dayKey(Date.now());
   if(!D.n&&!D.planned&&!D.races.length){el.style.display='none';return;}
@@ -21259,6 +21280,7 @@ async function szSqResRender(){
 }
 function renderStartupCalendar(){
   try{szPlanForRender();}catch(e){}
+  gcDropOnSessA();   // 17 Dec
   _sznDC=null;   // 18 Nov: fresh load figures for this render
   tlRenderSoon();   // 17 Nov: training load panel follows the calendar
   try{renderPlanWorkouts();}catch(e){console.error(e);}   // 18 Nov: workout list beside the calendar
