@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_109">
+<meta name="br-build" content="Analyser_261216_110">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17286,8 +17286,8 @@ function ergPdDraw(host, all, rg, ui) {
     const kr = ergPaulK(a2[1]), ra = Math.log(a2[0]), rw = Math.log(a2[1]);
     fit = { k: L.k, kr, mx: L.mx, my: L.my, a2, ref: D => Math.exp(rw + kr * (Math.log(D) - ra)) };
   }
-  /* 16 Dec: with a season picked, your all-time peaks line (dotted), to compare with this season's */
-  const pFit = (fit && sm) ? ergPeaksFit(E).L : null;
+  /* 16 Dec: with a period picked, your all-time peaks line (dotted), to compare with this season's */
+  const pFit = (fit && ui.p !== 'All') ? ergPeaksFit(E).L : null;   // any period but All
   const drop = k => Math.round((1 - Math.pow(2, k)) * 100);
   let verdict = '';
   if (fit) {
@@ -17319,7 +17319,7 @@ function ergPdDraw(host, all, rg, ui) {
       + (L.length ? '<span style="display:flex;gap:4px;flex-wrap:wrap;">' + L.map(D => '<span style="background:#c0392b;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:800;">PB ' + ergPdLbl(D) + '</span>').join('') + '</span>' : '')
       + '</div>'; });
   host.innerHTML = verdict + '<div style="position:relative;height:300px;"><canvas id="_pd_cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;"></canvas><div id="_pd_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s1);border:1px solid var(--border);border-left:4px solid #c0392b;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:2;"></div></div>'
-    + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#c0392b;">\u25CF\u2014</b> Best in this period</span>' + (fit ? '<span><b style="color:#27ae60;">\u2014\u2014</b> Line along your peaks</span><span><b>- - -</b> Paul\u2019s law from your 2k</span>' : '') + (Object.keys(prev).length ? '<span><b style="color:#8e8e93;">\u25CF\u2014</b> Season ' + prevL + '</span>' : '') + (pFit ? '<span><b style="color:#8e8e93;">\u00B7\u00B7\u00B7\u00B7</b> All-time peaks</span>' : '') + (sel ? '<span><b style="color:#1E88E5;">\u25CF\u2014</b> ' + dS(sel.t) + '</span>' : '') + '</div>'
+    + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#c0392b;">\u25CF\u2014</b> Best in this period</span>' + (fit ? '<span><b style="color:#27ae60;">\u2014\u2014</b> Line along your peaks</span><span><b>- - -</b> Paul\u2019s law from your 2k</span>' : '') + (ui.p !== 'All' ? '<span><b style="color:#8e8e93;">\u2014\u2014</b> All-time best</span>' : '') + (pFit ? '<span><b style="color:#8e8e93;">\u00B7\u00B7\u00B7\u00B7</b> All-time peaks</span>' : '') + (sel ? '<span><b style="color:#1E88E5;">\u25CF\u2014</b> ' + dS(sel.t) + '</span>' : '') + '</div>'
     + tb + sl
     + '<div style="font-size:11px;line-height:1.45;margin-top:8px;">Best watts = the highest average power held for that long in one session (work \u00f7 time), not counting rests. Rate, drive length and metres per stroke are the averages over that same stretch. &ldquo;vs usual&rdquo; compares each time with the usual curve shape through your own curve: green = stronger there than your other times suggest.</div>';
   host.querySelectorAll('[data-pds]').forEach(r => r.onclick = () => { const t = +r.dataset.pds; ui.s = ui.s === t ? null : t; try { localStorage.setItem('br_ergtr_ui', JSON.stringify(ui)); } catch (e) {} ergPdDraw(host, all, rg, ui); });
@@ -17333,7 +17333,7 @@ function ergPdDraw(host, all, rg, ui) {
      sessions at every step, out to the longest session; the season before the same way. */
   /* each point keeps the session it came from ([s, W, session]), for the hover box */
   const envOf = S => { const m = new Map(); S.forEach(e => ergPcPts(e).forEach(([t, w, r, l]) => { const c = m.get(t); if (!c || w > c[0]) m.set(t, [w, e, r, l]); })); const o = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => [t, v[0], v[1], v[2], v[3]]); for (let i = o.length - 2; i >= 0; i--) if (o[i][1] < o[i + 1][1]) o[i] = [o[i][0]].concat(o[i + 1].slice(1)); return o; };   // [s, W, session, rate, drive length]
-  const bestC = envOf(P), prevC = sm ? envOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])) : [], selC = sel ? ergPcPts(sel) : [];
+  const bestC = envOf(P), prevC = ui.p !== 'All' ? envOf(E) : []   /* 16 Dec: grey = your all-time PB curve, for any period but All */, selC = sel ? ergPcPts(sel) : [];
   const tMax = Math.max(ERG_PD_T[2], ...bestC.map(p => p[0]), ...selC.map(p => p[0]));
   const vals = bestC.map(p => p[1]).concat(prevC.filter(p => p[0] <= tMax).map(p => p[1]), selC.map(p => p[1]), Ds.map(D => best[D].v[0]));
   let v0 = Math.min(...vals), v1 = Math.max(...vals); const pad = (v1 - v0) * 0.12 || 20; v0 = Math.max(0, v0 - pad); v1 += pad;
