@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_104">
+<meta name="br-build" content="Analyser_261216_105">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8994,6 +8994,7 @@ function c2StrokeSession(K, start, sum, fname) {
   /* intervals: time going back to the start = the next interval */
   const ivs = [[]]; rows.forEach((x, i) => { if (i && x.t < rows[i - 1].t - 1) ivs.push([]); ivs[ivs.length - 1].push(x); });
   const nIv = ivs.length, restEach = nIv > 1 ? ((sum && sum.rest > 0) ? sum.rest / (nIv - 1) : 60) : 0;
+  const restK = k => (sum && sum.rests && sum.rests[k] >= 0) ? sum.rests[k] : restEach;   /* 16 Dec: Logbook gives each interval's rest */
   const strokes = [], intervals = []; let tOff = 0, dOff = 0;
   ivs.forEach((I, k) => {
     let pd = 0;
@@ -9003,9 +9004,9 @@ function c2StrokeSession(K, start, sum, fname) {
         dps: dd > 2 && dd < 20 ? Math.round(dd * 100) / 100 : null, powerW: w ? Math.round(w) : null, hr: x.hr > 30 && x.hr < 230 ? Math.round(x.hr) : null, intervalN: k + 1, forceCurve: null });
     });
     const L = I[I.length - 1], rr = I.map(x => x.r).filter(v => v > 0), ww = I.map(x => x.w).filter(v => v > 0);
-    intervals.push({ n: k + 1, type: null, time: Math.round(L.t * 10) / 10, dist: Math.round(L.d), restTime: k < nIv - 1 ? Math.round(restEach) : 0, restDist: 0, rate: rr.length ? Math.round(rr.reduce((a, b) => a + b, 0) / rr.length) : null,
+    intervals.push({ n: k + 1, type: null, time: Math.round(L.t * 10) / 10, dist: Math.round(L.d), restTime: k < nIv - 1 ? Math.round(restK(k)) : 0, restDist: 0, rate: rr.length ? Math.round(rr.reduce((a, b) => a + b, 0) / rr.length) : null,
       pace: L.d > 5 ? Math.round(L.t / L.d * 5000) / 10 : null, power: ww.length ? Math.round(ww.reduce((a, b) => a + b, 0) / ww.length) : null, calories: null, hrWork: null, hrRest: null, dragFactor: sum && sum.df > 0 ? sum.df : null });
-    tOff += L.t + (k < nIv - 1 ? restEach : 0); dOff += L.d;
+    tOff += L.t + (k < nIv - 1 ? restK(k) : 0); dOff += L.d;
   });
   const wT = intervals.reduce((a, r) => a + r.time, 0), wD = intervals.reduce((a, r) => a + r.dist, 0), rT = intervals.reduce((a, r) => a + r.restTime, 0);
   const avg = v => v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0, rates = strokes.map(x => x.rate).filter(v => v > 0), pws = strokes.map(x => x.powerW).filter(v => v > 0), dpss = strokes.map(x => x.dps).filter(v => v > 0);
@@ -9028,6 +9029,133 @@ function c2PieceDigests() {
     return { ev: ERG_TV, c2p: 1, t: x.t, dur: Math.round(x.dur), dist: Math.round(x.dist || 0), lab: (x.lab || 'Piece') + ' (Concept2 log)', w: Math.round(x.w), r: x.r || null, pd, pc: [], pcE: [Math.round(x.dur), Math.round(x.w), x.r > 0 ? x.r : null, null] };
   });
 }
+/* ══ 16 Dec: CONCEPT2 LOGBOOK DIRECT IMPORT (Pro, like Logbook sync on the phone).
+   Connect once (popup to log.concept2.com, back via boatrun.au/oauth.html, code swapped
+   for tokens by the boatrun-c2 Worker). Then "get new" lists every RowErg result through
+   the Worker's /api proxy. Results with stroke data become full erg sessions on Drive
+   (same as the stroke data CSV); continuous pieces without strokes become power curve
+   points (prefs.c2Pieces). Anything already on Drive (BoatRun's own uploads) is skipped. ══ */
+const C2L = {
+  CLIENT_ID: 'jpDDBhMxEyq3l0bJsdNEJKRE0qbXiob8jfpefYkQ', SITE: 'https://log.concept2.com',
+  WORKER: 'https://boatrun-c2.davidmacready74.workers.dev', REDIRECT: 'https://boatrun.au/oauth.html',
+  _k: 'br_c2l_tok', _busy: false,
+  tok() { try { return JSON.parse(localStorage.getItem(this._k) || 'null'); } catch (e) { return null; } },
+  isLinked() { const t = this.tok(); return !!(t && (t.a || t.r)); },
+  signOut() { try { localStorage.removeItem(this._k); } catch (e) {} },
+  _save(d) { if (!d || !d.access_token) throw new Error((d && (d.message || d.error_description || d.error)) || 'Concept2 sign-in failed'); const t = { a: d.access_token, r: d.refresh_token || (this.tok() || {}).r || null, e: Date.now() + ((+d.expires_in || 3600) - 120) * 1000 }; try { localStorage.setItem(this._k, JSON.stringify(t)); } catch (e) {} return t; },
+  async _post(path, body) { const r = await fetch(this.WORKER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const d = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, d }; },
+  async _access(force) {
+    const t = this.tok(); if (!t) throw new Error('Concept2 not linked');
+    if (!force && t.a && Date.now() < t.e) return t.a;
+    if (!t.r) { this.signOut(); throw new Error('Concept2 link expired - connect again'); }
+    const x = await this._post('/refresh', { refresh_token: t.r });
+    if (!x.ok) { if (x.status === 400 || x.status === 401) this.signOut(); throw new Error('Concept2 link expired - connect again'); }
+    return this._save(x.d).a;
+  },
+  async api(path) {
+    let a = await this._access(false), x = await this._post('/api', { access_token: a, path });
+    if (x.status === 401) { a = await this._access(true); x = await this._post('/api', { access_token: a, path }); }
+    if (!x.ok) throw new Error((x.d && x.d.message) || ('Concept2 error ' + x.status));
+    return x.d;
+  },
+  connect() {
+    const p = new URLSearchParams({ client_id: this.CLIENT_ID, scope: 'user:read,results:read,results:write', response_type: 'code', redirect_uri: this.REDIRECT, state: 'c2' });
+    try { localStorage.removeItem('_c2_oauth_code_ls'); } catch (e) {}
+    const w = window.open(this.SITE + '/oauth/authorize?' + p, 'c2auth', 'width=560,height=760');
+    if (!w) { toast('Allow pop-ups for this site, then try again', 6000); return; }
+    let done = false;
+    const got = async code => {
+      if (done || !code) return; done = true; clearInterval(iv); window.removeEventListener('message', onMsg);
+      try { localStorage.removeItem('_c2_oauth_code_ls'); } catch (e) {}
+      toast('Linking Concept2…', 20000);
+      try { const x = await this._post('/exchange', { code, redirect_uri: this.REDIRECT }); if (!x.ok) throw new Error((x.d && (x.d.message || x.d.error_description || x.d.error)) || 'error ' + x.status); this._save(x.d); }
+      catch (e) { toast('Concept2 sign-in failed: ' + e.message, 7000); return; }
+      toast('Concept2 Logbook linked', 3000);
+      try { showStartup(); } catch (e) {}
+      setTimeout(() => this.importNew(), 400);
+    };
+    const onMsg = ev => { if (ev.data && ev.data.type === '_c2OAuthCode' && (ev.origin === 'https://boatrun.au' || ev.origin === location.origin)) got(ev.data.code); };
+    window.addEventListener('message', onMsg);
+    /* the popup can lose its opener, so also watch for the code it leaves in storage (same site) */
+    const t0 = Date.now(), iv = setInterval(() => { try { const ls = JSON.parse(localStorage.getItem('_c2_oauth_code_ls') || 'null'); if (ls && ls.code && ls.ts > t0 - 5000) got(ls.code); } catch (e) {} if (Date.now() - t0 > 600000) { clearInterval(iv); window.removeEventListener('message', onMsg); } }, 1000);
+  },
+  click() {
+    if (!isPro()) { toast('Concept2 Logbook import is a Pro feature', 5000); return; }
+    if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
+    if (!this.isLinked()) { this.connect(); return; }
+    this.importNew();
+  },
+  /* Logbook times: date_utc if given, else the local date as written */
+  _when(x) { const u = x.date_utc || x.dateUtc; if (u) { const t = Date.parse(String(u).trim().replace(' ', 'T') + 'Z'); if (t > 0) return t; } return Date.parse(String(x.date || '').trim().replace(' ', 'T')); },
+  async importNew() {
+    if (this._busy) return; this._busy = true;
+    try {
+      let have = [];
+      try { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); }
+      catch (e) { if (!driveAuthExpired(e)) toast('Could not read Drive: ' + e.message); return; }
+      const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
+      const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
+      let seenIds = {}; try { seenIds = JSON.parse(localStorage.getItem('br_c2l_seen') || '{}') || {}; } catch (e) {}
+      const res = []; let page = 1, pages = 1;
+      toast('Reading your Concept2 Logbook…', 60000);
+      do {
+        const d = await this.api('users/me/results?type=rower&number=250&page=' + page);
+        (d.data || []).forEach(x => res.push(x));
+        const pg = d.meta && d.meta.pagination; pages = pg && pg.total_pages ? +pg.total_pages : 1;
+        toast('Reading your Concept2 Logbook… ' + res.length + ' workouts', 60000);
+      } while (++page <= pages && page <= 60);
+      const found = [], pieces = {}; let dup = 0, noData = 0, done = 0;
+      const todo = res.map(x => ({ x, t: this._when(x), dur: (+x.time || 0) / 10 })).filter(o => o.t > 0 && o.dur >= 10 && !seenIds[o.x.id] && !C2_PIECES['c2' + o.x.id]);
+      for (const o of todo) {
+        const x = o.x, rest = (+x.rest_time || 0) / 10, e = o.t + (o.dur + rest) * 1000;
+        if (overlaps(o.t, e)) { dup++; seenIds[x.id] = 1; continue; }
+        const ivs = (x.workout && Array.isArray(x.workout.intervals)) ? x.workout.intervals : null;
+        const sum = { id: String(x.id), t: o.t, rest, rests: ivs ? ivs.map(v => (+v.rest_time || 0) / 10) : null, df: +x.drag_factor || 0, desc: String(x.comments || '').trim().slice(0, 60) };
+        let s = null;
+        if (x.stroke_data) {
+          done++; toast('Getting stroke data ' + done + '…', 60000);
+          try {
+            const st = await this.api('users/me/results/' + x.id + '/strokes');
+            const rows = (st.data || []).map(k => [(+k.t || 0) / 10, (+k.d || 0) / 10, k.p > 0 ? k.p / 10 : '', k.spm > 0 ? k.spm : '', k.hr > 0 ? k.hr : '']);
+            s = c2StrokeSession({ h: ['time', 'distance', 'pace', 'stroke rate', 'heart rate'], rows }, o.t, sum, 'Logbook');
+          } catch (err) { s = null; }
+        }
+        if (s) { if (overlaps(s.startTime, s.endTime)) { dup++; seenIds[x.id] = 1; continue; } s.imported.c2id = x.id; spans.push([s.startTime, s.endTime]); found.push({ s, id: x.id }); continue; }
+        const dist = +x.distance || 0;
+        if (rest > 0 || !(dist > 0)) { noData++; seenIds[x.id] = 1; continue; }
+        const w = 2.8 / Math.pow(o.dur / dist, 3);
+        pieces['c2' + x.id] = { t: o.t, dur: Math.round(o.dur * 10) / 10, dist: Math.round(dist), w: Math.round(w), r: +x.stroke_rate > 0 ? +x.stroke_rate : null, lab: sum.desc || (Math.round(dist) + 'm'), rev: Date.now() };
+      }
+      const nP = Object.keys(pieces).length, nS = found.length;
+      const keepSeen = () => { try { localStorage.setItem('br_c2l_seen', JSON.stringify(seenIds)); } catch (e) {} };
+      if (!nS && !nP) { keepSeen(); toast('No new Concept2 workouts' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + res.length + ' in your Logbook', 8000); return; }
+      if (!confirm('Concept2 Logbook: ' + [nS ? nS + ' erg row' + (nS === 1 ? '' : 's') + ' with stroke data' : '', nP ? nP + ' piece' + (nP === 1 ? '' : 's') + ' without stroke data (one point each on the power curve)' : ''].filter(Boolean).join(' and ') + '.'
+        + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + (noData ? '\n' + noData + ' interval workouts without stroke data - skipped.' : '')
+        + '\n\nAdd them? Rows with stroke data are saved to your sessions and count in Erg Trends and your training load.')) { keepSeen(); return; }
+      if (nP) { c2PiecesMerge(pieces); try { AnalyserDrive.pullPrefs().then(cur => { if (cur) c2PiecesMerge(cur.c2Pieces); return AnalyserDrive.pushPrefs({ c2Pieces: C2_PIECES }); }).catch(() => {}); } catch (e) {} }
+      found.sort((a, b) => a.s.startTime - b.s.startTime);
+      let ok = 0, fail = 0, lastErr = '';
+      for (const { s, id: cid } of found) {
+        toast('Saving ' + (ok + fail + 1) + '/' + nS + '…', 60000);
+        try {
+          const meta = { name: impSessionFilename(s), description: ' ', appProperties: { sid: s.id }, mimeType: 'application/json', parents: ['appDataFolder'] };
+          const form = new FormData();
+          form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+          form.append('file', new Blob([JSON.stringify(s)], { type: 'application/json' }));
+          const r = await AnalyserDrive._api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, 'Import', 60000);
+          AnalyserDrive._ok(r, 'Import');
+          const { id } = await r.json(); ok++; seenIds[cid] = 1;
+          try { const d = sessionToAnalyserFmt(JSON.parse(JSON.stringify(s))); updateRecords(recordsTrace(d), s.name, d.sum && d.sum.start_time, id, 'erg', recBoatLbl(d.sum)); } catch (e) {}
+        } catch (e) { if (driveAuthExpired(e)) { keepSeen(); return; } fail++; lastErr = e.message; }
+      }
+      keepSeen();
+      AnalyserDrive._invalidateFolder();
+      toast('Concept2: ' + [nS ? ok + ' row' + (ok === 1 ? '' : 's') + ' saved' : '', nP ? nP + ' piece' + (nP === 1 ? '' : 's') + ' added to the power curve' : ''].filter(Boolean).join(', ') + (fail ? ' · ' + fail + ' failed (' + lastErr + ')' : ''), 8000);
+      if (ok) showStartup();
+    } catch (e) { toast('Concept2: ' + e.message, 7000); if (!this.isLinked()) try { showStartup(); } catch (e2) {} }
+    finally { this._busy = false; }
+  }
+};
 function importHistoryPick() {
   if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
   const inp = document.createElement('input');
@@ -14417,6 +14545,7 @@ async function showStartup(){
       <div class="sz-actgrp"><div class="sz-actlbl">More</div><div class="sz-actbtns brpill-row">
         <button class="dzbtn dzbtn-sec" id="sz-import" title="Add a session JSON someone else recorded for you to your own sessions"><img src="icons/Import.svg"><span>Import to my sessions</span></button>
         <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows, on the water and indoor, from a Garmin Connect or Strava data export (zip), FIT, GPX and TCX files, or Concept2 Logbook CSV files (stroke data and season export)"><img src="icons/Import.svg"><span>Import history</span></button>
+        <button class="dzbtn dzbtn-sec" id="sz-c2log" title="Bring in your erg workouts from the Concept2 Logbook, with stroke data, for Erg Trends and the power curve. Only workouts not already in BoatRun are added."><img src="icons/Erg.svg"><span>${C2L.isLinked() ? 'Concept2 Logbook: get new' : 'Connect Concept2 Logbook'}</span></button>${C2L.isLinked() ? '<button class="dzbtn dzbtn-sec" id="sz-c2off" title="Unlink the Concept2 Logbook from this browser"><span>Unlink Concept2</span></button>' : ''}
         <button class="dzbtn dzbtn-sec" id="sz-demo"><span>Demo session</span></button>
       </div></div>
     </div>
@@ -14508,6 +14637,7 @@ async function showStartup(){
   document.getElementById('sz-openfile').onclick=()=>document.getElementById('fin').click();
   document.getElementById('sz-import').onclick=importOwnSessionsPick;
   document.getElementById('sz-history').onclick=importHistoryPick;
+  {const b=document.getElementById('sz-c2log');if(b)b.onclick=()=>C2L.click();const o=document.getElementById('sz-c2off');if(o)o.onclick=()=>{if(!confirm('Unlink the Concept2 Logbook? Workouts already brought in stay.'))return;C2L.signOut();showStartup();};}   /* 16 Dec */
   /* 14 Nov: Refresh list - ask Drive again (skips the cached list), then redraw. */
   {const rb=document.getElementById('sz-refresh');if(rb)rb.onclick=async()=>{
     if(rb.disabled)return;rb.disabled=true;rb.style.opacity='.6';rb.innerHTML='&#8635; Refreshing\u2026';
