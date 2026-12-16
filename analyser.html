@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_128">
+<meta name="br-build" content="Analyser_261216_129">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8984,7 +8984,8 @@ function c2SumRow(h, r) {
   const t = Date.parse(String(g('date')).trim().replace(' ', 'T')), dur = c2Num(g('work time (seconds)', 'work time')), dist = c2Num(g('work distance')), rest = c2Num(g('rest time (seconds)', 'rest time')) || 0;
   let w = c2Num(g('avg watts', 'watts')); const pace = c2Num(g('pace'));
   if (!(w > 0) && pace > 0) w = 2.8 / Math.pow(pace / 500, 3);
-  return { id: String(g('log id')).trim(), t, dur, dist, rest, w, r: c2Num(g('stroke rate', 'stroke rate/cadence')), type: String(g('type')).trim(), desc: String(g('description')).trim(), df: c2Num(g('drag factor')), hr: c2Num(g('avg heart rate')) };
+  /* 16 Dec: the Logbook date is when the workout finished (BoatRun uploads the end time too), so start = date - work - rest */
+  return { id: String(g('log id')).trim(), t: t > 0 && dur > 0 ? t - Math.round((dur + rest) * 1000) : t, dur, dist, rest, w, r: c2Num(g('stroke rate', 'stroke rate/cadence')), type: String(g('type')).trim(), desc: String(g('description')).trim(), df: c2Num(g('drag factor')), hr: c2Num(g('avg heart rate')) };
 }
 /* a stroke data CSV -> a BoatRun erg session. sum = its season-CSV row, if any */
 function c2StrokeSession(K, start, sum, fname) {
@@ -9091,12 +9092,41 @@ const C2L = {
   },
   /* Logbook times: date_utc if given, else the local date as written */
   _when(x) { const u = x.date_utc || x.dateUtc; if (u) { const t = Date.parse(String(u).trim().replace(' ', 'T') + 'Z'); if (t > 0) return t; } return Date.parse(String(x.date || '').trim().replace(' ', 'T')); },
+  /* 16 Dec: before this fix Logbook workouts came in starting at their finish time, so BoatRun's
+     own sessions (sent to the Logbook) came back as a second copy starting as the first ended.
+     Find those copies on Drive (a Concept2 import starting within the end of a session of the
+     same length) and offer to delete them. Also moves old power curve pieces back by their length. */
+  async fixOld(have) {
+    let done = 0; try { done = +localStorage.getItem('br_c2l_fix1') || 0; } catch (e) {}
+    if (done) return 0;
+    /* pieces: start = old t - length */
+    const P = {}; Object.keys(C2_PIECES).forEach(k => { const x = C2_PIECES[k]; if (x && !x.st && x.t > 0 && x.dur > 0) P[k] = { ...x, t: Math.round(x.t - x.dur * 1000), st: 1, rev: Date.now() }; });
+    const F = have.filter(f => f.appProperties && f.appProperties.sid && /_ERG(?:_|\.)/.test(f.name || '')).map(f => { const m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return { f, st: +f.appProperties.sid, w: m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) : 0 }; }).filter(x => x.st > 0 && x.w > 0);
+    const cand = [];
+    F.forEach(c => { const g = F.find(g => g !== c && Math.abs(c.w - g.w) <= Math.max(20, g.w * 0.03) && c.st - g.st >= (g.w - 180) * 1000 && c.st - g.st <= (g.w + 3600) * 1000); if (g) cand.push({ c, g }); });
+    const dup = [];
+    for (const { c, g } of cand) {
+      toast('Checking for Concept2 copies… ' + (dup.length) + ' found', 20000);
+      try { const a = await AnalyserDrive.fetchSession(c.f.id), b = await AnalyserDrive.fetchSession(g.f.id);
+        const isC2 = x => !!(x && x.imported && /concept2/i.test(String(x.imported.from || '')));
+        if (isC2(a) && !isC2(b)) dup.push(c.f); } catch (e) {}
+    }
+    const nP = Object.keys(P).length;
+    if (dup.length && !confirm('Found ' + dup.length + ' Concept2 Logbook import' + (dup.length === 1 ? '' : 's') + ' that copy a session already in BoatRun (they came in starting when the real one finished).\n\nDelete the copies? Your own sessions stay.')) { dup.length = 0; }
+    let del = 0;
+    for (const f of dup) { try { await AnalyserDrive.deleteFile(f.id); await AnalyserDrive.tombstoneSession(f.name, f.appProperties && f.appProperties.sid); del++; } catch (e) { if (driveAuthExpired(e)) return del; } }
+    if (nP) { c2PiecesMerge(P); try { AnalyserDrive.pullPrefs().then(cur => { if (cur) c2PiecesMerge(cur.c2Pieces); return AnalyserDrive.pushPrefs({ c2Pieces: C2_PIECES }); }).catch(() => {}); } catch (e) {} }
+    try { localStorage.setItem('br_c2l_fix1', '1'); } catch (e) {}
+    if (del) toast('Deleted ' + del + ' Concept2 cop' + (del === 1 ? 'y' : 'ies'), 5000);
+    return del;
+  },
   async importNew() {
     if (this._busy) return; this._busy = true;
     try {
       let have = [];
       try { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); }
       catch (e) { if (!driveAuthExpired(e)) toast('Could not read Drive: ' + e.message); return; }
+      try { const n = await this.fixOld(have); if (n) { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); } } catch (e) { console.warn('c2 fixOld', e); }
       const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
       const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
       let seenIds = {}; try { seenIds = JSON.parse(localStorage.getItem('br_c2l_seen') || '{}') || {}; } catch (e) {}
@@ -9109,7 +9139,8 @@ const C2L = {
         toast('Reading your Concept2 Logbook… ' + res.length + ' workouts', 60000);
       } while (++page <= pages && page <= 60);
       const found = [], pieces = {}; let dup = 0, noData = 0, done = 0;
-      const todo = res.map(x => ({ x, t: this._when(x), dur: (+x.time || 0) / 10 })).filter(o => o.t > 0 && o.dur >= 10 && !seenIds[o.x.id] && !C2_PIECES['c2' + o.x.id]);
+      /* 16 Dec: the Logbook date is the finish time: start = date - time - rest (they came in late by their own length, next to BoatRun's copy) */
+      const todo = res.map(x => ({ x, t: this._when(x) - ((+x.time || 0) + (+x.rest_time || 0)) * 100, dur: (+x.time || 0) / 10 })).filter(o => o.t > 0 && o.dur >= 10 && !seenIds[o.x.id] && !C2_PIECES['c2' + o.x.id]);
       for (const o of todo) {
         const x = o.x, rest = (+x.rest_time || 0) / 10, e = o.t + (o.dur + rest) * 1000;
         if (overlaps(o.t, e)) { dup++; seenIds[x.id] = 1; continue; }
@@ -9128,7 +9159,7 @@ const C2L = {
         const dist = +x.distance || 0;
         if (rest > 0 || !(dist > 0) || /interval/i.test(String(x.workout_type || ''))) { noData++; seenIds[x.id] = 1; continue; }   /* 16 Dec: interval types too */
         const w = 2.8 / Math.pow(o.dur / dist, 3);
-        pieces['c2' + x.id] = { t: o.t, dur: Math.round(o.dur * 10) / 10, dist: Math.round(dist), w: Math.round(w), r: +x.stroke_rate > 0 ? +x.stroke_rate : null, lab: sum.desc || (Math.round(dist) + 'm'), rev: Date.now() };
+        pieces['c2' + x.id] = { t: o.t, dur: Math.round(o.dur * 10) / 10, dist: Math.round(dist), w: Math.round(w), r: +x.stroke_rate > 0 ? +x.stroke_rate : null, lab: sum.desc || (Math.round(dist) + 'm'), st: 1, rev: Date.now() };
       }
       const nP = Object.keys(pieces).length, nS = found.length;
       const keepSeen = () => { try { localStorage.setItem('br_c2l_seen', JSON.stringify(seenIds)); } catch (e) {} };
@@ -9211,7 +9242,7 @@ function importHistoryPick() {
       if (usedIds.has(x.id) || !(x.dur >= 10) || !(x.w > 20) || x.rest > 0) return;
       if (x.type && !/row|indoor|static|dynamic|slides/i.test(x.type)) { notRow++; return; }
       const e = x.t + x.dur * 1000; if (overlaps(x.t, e) || C2_PIECES['c2' + x.id]) { dup++; return; }
-      pieces['c2' + (x.id || x.t)] = { t: x.t, dur: Math.round(x.dur * 10) / 10, dist: Math.round(x.dist || 0), w: Math.round(x.w), r: x.r > 0 ? x.r : null, lab: x.desc || (Math.round(x.dist) + 'm'), rev: Date.now() };
+      pieces['c2' + (x.id || x.t)] = { t: x.t, dur: Math.round(x.dur * 10) / 10, dist: Math.round(x.dist || 0), w: Math.round(x.w), r: x.r > 0 ? x.r : null, lab: x.desc || (Math.round(x.dist) + 'm'), st: 1, rev: Date.now() };
     });
     const nP = Object.keys(pieces).length;
     if (!found.length && !nP) { toast('No new rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
