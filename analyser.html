@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_103">
+<meta name="br-build" content="Analyser_261216_104">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -8786,7 +8786,7 @@ async function histWalk(name, blob, fn, depth) {
     if ((depth || 0) > 3) return;
     for (const ent of await histZipEntries(blob)) {
       if (/\/$/.test(ent.name) || /(^|\/)(__macosx|\.)/i.test(ent.name)) continue;
-      if (!/\.(zip|fit|gpx|tcx)(\.gz)?$/i.test(ent.name)) continue;
+      if (!/\.(zip|fit|gpx|tcx|csv)(\.gz)?$/i.test(ent.name)) continue;   // 16 Dec: + Concept2 CSV
       let b; try { b = await histZipRead(blob, ent); } catch (e) { continue; }
       await histWalk(ent.name, b, fn, (depth || 0) + 1);
     }
@@ -8797,7 +8797,7 @@ async function histWalk(name, blob, fn, depth) {
     let b; try { b = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob(); } catch (e) { return; }
     return histWalk(name.replace(/\.gz$/i, ''), b, fn, depth);
   }
-  if (/\.(fit|gpx|tcx)$/.test(n)) await fn(name, blob);
+  if (/\.(fit|gpx|tcx|csv)$/.test(n)) await fn(name, blob);
 }
 function histFitVal(dv, p, fs, bt, le) {
   const b = bt & 0x1F;
@@ -8946,10 +8946,92 @@ function histErgSession(recs, laps0, src) {
     hrTrace: recs.filter(r => r.hr > 30 && r.hr < 230).map(r => ({ t: r.t, hr: Math.round(r.hr) })),
     coachSeen: false, noStrava: true, noC2: true, imported: { at: Date.now(), from: src }, appBuild: 'Import ' + ((document.querySelector('meta[name="br-build"]') || {}).content || '') };
 }
+/* ══ 16 Dec: CONCEPT2 LOGBOOK CSV IMPORT (in Import history).
+   - Stroke data CSV (log.concept2.com > a workout > Export stroke data): one row per
+     stroke - time, distance, pace, watts, cal/h, rate, HR. Time and distance start again
+     at 0 for each interval. Becomes a full BoatRun erg session on Drive. The file has no
+     date: it comes from the season CSV (matched on the Log ID in the file name), else
+     the rower types it.
+   - Season CSV (Logbook > History > Export): one row per workout. A continuous RowErg
+     piece (no rest) adds one point to the Erg Trends power curve: synced as
+     prefs.c2Pieces {logId:{t,dur,dist,w,r,lab,rev}}, not saved as a session (no strokes).
+   Anything that overlaps a session already on Drive is skipped (BoatRun's own uploads). ══ */
+function c2CsvRows(txt) {
+  const out = []; let row = [], f = '', q = false;
+  txt = String(txt || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < txt.length; i++) { const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(f); f = ''; if (row.some(x => x.trim() !== '')) out.push(row); row = []; } else f += c; }
+  row.push(f); if (row.some(x => x.trim() !== '')) out.push(row);
+  return out;
+}
+function c2Col(h, ...names) { const H = h.map(x => String(x).trim().toLowerCase()); for (const n of names) { const i = H.findIndex(x => x === n || x.startsWith(n)); if (i >= 0) return i; } return -1; }
+function c2Num(v) { const x = String(v == null ? '' : v).trim().replace(/,/g, ''); if (/^\d+:\d+(:\d+)?(\.\d+)?$/.test(x)) return x.split(':').reduce((a, b) => a * 60 + +b, 0); const n = parseFloat(x); return isFinite(n) ? n : NaN; }
+/* which kind of Concept2 CSV this is: {kind:'sum'|'strokes', h, rows} or null */
+function c2CsvKind(txt) {
+  const R = c2CsvRows(txt); if (R.length < 2) return null;
+  const h = R[0];
+  if (c2Col(h, 'log id') >= 0 && c2Col(h, 'date') >= 0) return { kind: 'sum', h, rows: R.slice(1) };
+  if (c2Col(h, 'time') >= 0 && c2Col(h, 'distance') >= 0 && (c2Col(h, 'watts') >= 0 || c2Col(h, 'pace') >= 0)) return { kind: 'strokes', h, rows: R.slice(1) };
+  return null;
+}
+function c2SumRow(h, r) {
+  const g = (...n) => { const i = c2Col(h, ...n); return i >= 0 ? r[i] : ''; };
+  const t = Date.parse(String(g('date')).trim().replace(' ', 'T')), dur = c2Num(g('work time (seconds)', 'work time')), dist = c2Num(g('work distance')), rest = c2Num(g('rest time (seconds)', 'rest time')) || 0;
+  let w = c2Num(g('avg watts', 'watts')); const pace = c2Num(g('pace'));
+  if (!(w > 0) && pace > 0) w = 2.8 / Math.pow(pace / 500, 3);
+  return { id: String(g('log id')).trim(), t, dur, dist, rest, w, r: c2Num(g('stroke rate', 'stroke rate/cadence')), type: String(g('type')).trim(), desc: String(g('description')).trim(), df: c2Num(g('drag factor')), hr: c2Num(g('avg heart rate')) };
+}
+/* a stroke data CSV -> a BoatRun erg session. sum = its season-CSV row, if any */
+function c2StrokeSession(K, start, sum, fname) {
+  const h = K.h, iT = c2Col(h, 'time'), iD = c2Col(h, 'distance'), iP = c2Col(h, 'pace'), iW = c2Col(h, 'watts'), iR = c2Col(h, 'stroke rate', 'spm'), iH = c2Col(h, 'heart rate');
+  let rows = K.rows.map(r => ({ t: c2Num(r[iT]), d: c2Num(r[iD]), p: iP >= 0 ? c2Num(r[iP]) : NaN, w: iW >= 0 ? c2Num(r[iW]) : NaN, r: iR >= 0 ? c2Num(r[iR]) : NaN, hr: iH >= 0 ? c2Num(r[iH]) : NaN })).filter(x => isFinite(x.t) && isFinite(x.d));
+  if (rows.length < 20) return null;
+  /* some exports are in tenths of a second / decimetres */
+  const med = a => { const b = a.filter(v => v > 0).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+  const dts = [], dds = []; for (let i = 1; i < rows.length; i++) { dts.push(rows[i].t - rows[i - 1].t); dds.push(rows[i].d - rows[i - 1].d); }
+  if (med(dts) > 15) rows.forEach(x => { x.t /= 10; }); if (med(dds) > 40) rows.forEach(x => { x.d /= 10; });
+  /* intervals: time going back to the start = the next interval */
+  const ivs = [[]]; rows.forEach((x, i) => { if (i && x.t < rows[i - 1].t - 1) ivs.push([]); ivs[ivs.length - 1].push(x); });
+  const nIv = ivs.length, restEach = nIv > 1 ? ((sum && sum.rest > 0) ? sum.rest / (nIv - 1) : 60) : 0;
+  const strokes = [], intervals = []; let tOff = 0, dOff = 0;
+  ivs.forEach((I, k) => {
+    let pd = 0;
+    I.forEach(x => {
+      const el = tOff + x.t, w = x.w > 0 ? x.w : (x.p > 0 ? 2.8 / Math.pow(x.p / 500, 3) : null), pace = x.p > 0 ? x.p : (w ? 500 * Math.cbrt(2.8 / w) : null), dd = x.d - pd; pd = x.d;
+      strokes.push({ t: Math.round(start + el * 1000), src: 'concept2', rest: false, rate: x.r > 0 ? x.r : null, pace: pace ? Math.round(pace * 10) / 10 : null, dist: Math.round(dOff + x.d), elapsed: Math.round(el * 10) / 10,
+        dps: dd > 2 && dd < 20 ? Math.round(dd * 100) / 100 : null, powerW: w ? Math.round(w) : null, hr: x.hr > 30 && x.hr < 230 ? Math.round(x.hr) : null, intervalN: k + 1, forceCurve: null });
+    });
+    const L = I[I.length - 1], rr = I.map(x => x.r).filter(v => v > 0), ww = I.map(x => x.w).filter(v => v > 0);
+    intervals.push({ n: k + 1, type: null, time: Math.round(L.t * 10) / 10, dist: Math.round(L.d), restTime: k < nIv - 1 ? Math.round(restEach) : 0, restDist: 0, rate: rr.length ? Math.round(rr.reduce((a, b) => a + b, 0) / rr.length) : null,
+      pace: L.d > 5 ? Math.round(L.t / L.d * 5000) / 10 : null, power: ww.length ? Math.round(ww.reduce((a, b) => a + b, 0) / ww.length) : null, calories: null, hrWork: null, hrRest: null, dragFactor: sum && sum.df > 0 ? sum.df : null });
+    tOff += L.t + (k < nIv - 1 ? restEach : 0); dOff += L.d;
+  });
+  const wT = intervals.reduce((a, r) => a + r.time, 0), wD = intervals.reduce((a, r) => a + r.dist, 0), rT = intervals.reduce((a, r) => a + r.restTime, 0);
+  const avg = v => v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0, rates = strokes.map(x => x.rate).filter(v => v > 0), pws = strokes.map(x => x.powerW).filter(v => v > 0), dpss = strokes.map(x => x.dps).filter(v => v > 0);
+  const end = Math.round(start + tOff * 1000);
+  return { id: String(start), startTime: start, endTime: end, duration: Math.round(tOff), distance: Math.round(wD), strokeCount: strokes.length,
+    avgPace: wD > 0 ? Math.round(wT / wD * 5000) / 10 : 0, avgRate: Math.round(avg(rates) * 10) / 10, maxRate: rates.length ? Math.max(...rates) : 0, avgDPS: Math.round(avg(dpss) * 100) / 100,
+    sessionMode: 'erg', name: (sum && sum.desc ? sum.desc + ' ' : '') + 'Concept2 log', strokes, laps: [], workoutLapMetrics: null,
+    erg: { source: 'concept2', hasIntervals: nIv > 1, splitCount: intervals.length, workTime: Math.round(wT * 10) / 10, workDistance: Math.round(wD), restTime: Math.round(rT), restDistance: 0,
+      avgPower: pws.length ? Math.round(avg(pws)) : null, strokeCount: strokes.length, curvesSaved: 0, device: 'Concept2 Logbook', dragFactor: sum && sum.df > 0 ? sum.df : null, intervals },
+    hrTrace: strokes.filter(x => x.hr).map(x => ({ t: x.t, hr: x.hr })),
+    coachSeen: false, noStrava: true, noC2: true, imported: { at: Date.now(), from: 'Concept2 ' + (fname || '') }, appBuild: 'Import ' + ((document.querySelector('meta[name="br-build"]') || {}).content || '') };
+}
+/* season-CSV pieces for the power curve */
+let C2_PIECES = (() => { try { const v = JSON.parse(localStorage.getItem('br_c2_pieces') || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } })();
+function c2PiecesMerge(p) { if (!p || typeof p !== 'object' || Array.isArray(p)) return; C2_PIECES = tlMerge(C2_PIECES, p); try { localStorage.setItem('br_c2_pieces', JSON.stringify(C2_PIECES)); } catch (e) {} }
+/* as erg-trends digests: one point each (pcE), and the marked time if it is one */
+function c2PieceDigests() {
+  return Object.values(C2_PIECES).filter(x => x && x.t > 0 && x.dur > 0 && x.w > 0).map(x => {
+    const pd = {}; ERG_PD_T.forEach(D => { if (Math.abs(x.dur - D) <= D * 0.02) pd[D] = [Math.round(x.w), x.r > 0 ? x.r : null, null, null]; });
+    return { ev: ERG_TV, c2p: 1, t: x.t, dur: Math.round(x.dur), dist: Math.round(x.dist || 0), lab: (x.lab || 'Piece') + ' (Concept2 log)', w: Math.round(x.w), r: x.r || null, pd, pc: [], pcE: [Math.round(x.dur), Math.round(x.w), x.r > 0 ? x.r : null, null] };
+  });
+}
 function importHistoryPick() {
   if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = '.zip,.fit,.gpx,.tcx,.gz'; inp.multiple = true; inp.style.display = 'none';
+  inp.type = 'file'; inp.accept = '.zip,.fit,.gpx,.tcx,.gz,.csv'; inp.multiple = true; inp.style.display = 'none';   // 16 Dec: + Concept2 CSV
   document.body.appendChild(inp);
   inp.onchange = async () => {
     const files = [...(inp.files || [])]; inp.remove();
@@ -8961,6 +9043,7 @@ function importHistoryPick() {
     const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
     const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
     const found = []; let seen = 0, notRow = 0, indoor = 0, dup = 0, bad = 0, nErg = 0;
+    const c2S = [], c2Sum = [];   // 16 Dec: Concept2 stroke files and season rows
     toast('Reading files…', 60000);
     for (const f of files) {
       try {
@@ -8968,6 +9051,7 @@ function importHistoryPick() {
           seen++; if (seen % 25 === 0) toast('Reading files… ' + seen + ' checked, ' + found.length + ' rows found', 60000);
           let r = null, src = 'Imported', ergRow = false;
           try {
+            if (/\.csv$/i.test(name)) { const K = c2CsvKind(await blob.text()); if (!K) { bad++; return; } if (K.kind === 'sum') K.rows.forEach(r => { const x = c2SumRow(K.h, r); if (x.t > 0) c2Sum.push(x); }); else c2S.push({ name, K }); return; }
             if (/\.fit$/i.test(name)) { const x = histFit(await blob.arrayBuffer()); if (x.sport !== 15) { notRow++; return; } ergRow = x.sub === 14; r = { recs: x.recs, laps: x.laps }; src = ({ 1: 'Garmin', 23: 'Suunto', 32: 'Wahoo', 123: 'Polar', 294: 'COROS' })[x.maker] || 'Imported'; }
             else { const x = histXml(await blob.text()); if (!x) { bad++; return; } if (x.row !== 'water' && x.row !== 'indoor') { notRow++; return; } ergRow = x.row === 'indoor'; r = x; src = /strava/i.test(name) ? 'Strava' : 'Imported'; }
           } catch (e) { bad++; return; }
@@ -8979,13 +9063,39 @@ function importHistoryPick() {
         });
       } catch (e) { toast(f.name + ': ' + e.message, 6000); }
     }
-    if (!found.length) { toast('No new rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
+    /* 16 Dec: Concept2. Stroke files -> sessions (date from the season CSV's Log ID, else asked); continuous season pieces -> power curve points */
+    const c2ById = {}; c2Sum.forEach(x => { if (x.id) c2ById[x.id] = x; });
+    const usedIds = new Set(); let c2New = 0; const pieces = {};
+    for (const F of c2S) {
+      const ids = (String(F.name).match(/\d{5,}/g) || []), sm = ids.map(i => c2ById[i]).find(Boolean) || null;
+      let st = sm ? sm.t : NaN;
+      if (!(st > 0)) { const v = prompt('Date and start time of the Concept2 workout in ' + String(F.name).split('/').pop() + ' (YYYY-MM-DD HH:MM). Import the Logbook season CSV with it to skip this.', ''); if (!v) continue; st = Date.parse(String(v).trim().replace(' ', 'T')); if (!(st > 0)) { bad++; continue; } }
+      const s = c2StrokeSession(F.K, st, sm, F.name); if (!s) { indoor++; continue; }
+      if (sm) usedIds.add(sm.id);
+      if (overlaps(s.startTime, s.endTime)) { dup++; continue; }
+      spans.push([s.startTime, s.endTime]); found.push(s); nErg++; c2New++;
+    }
+    c2Sum.forEach(x => {
+      if (usedIds.has(x.id) || !(x.dur >= 10) || !(x.w > 20) || x.rest > 0) return;
+      if (x.type && !/row|indoor|static|dynamic|slides/i.test(x.type)) { notRow++; return; }
+      const e = x.t + x.dur * 1000; if (overlaps(x.t, e) || C2_PIECES['c2' + x.id]) { dup++; return; }
+      pieces['c2' + (x.id || x.t)] = { t: x.t, dur: Math.round(x.dur * 10) / 10, dist: Math.round(x.dist || 0), w: Math.round(x.w), r: x.r > 0 ? x.r : null, lab: x.desc || (Math.round(x.dist) + 'm'), rev: Date.now() };
+    });
+    const nP = Object.keys(pieces).length;
+    if (!found.length && !nP) { toast('No new rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
+    if (!found.length) {
+      if (!confirm('Found ' + nP + ' Concept2 piece' + (nP === 1 ? '' : 's') + ' with no rests.' + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + '\n\nAdd them to the Erg Trends power curve? (Each is one point: its time and average watts. For full curves, import the stroke data CSV of the workout.)')) return;
+      c2PiecesMerge(pieces); try { AnalyserDrive.pullPrefs().then(cur => { if (cur) c2PiecesMerge(cur.c2Pieces); return AnalyserDrive.pushPrefs({ c2Pieces: C2_PIECES }); }).catch(() => {}); } catch (e) {}
+      toast('Added ' + nP + ' Concept2 piece' + (nP === 1 ? '' : 's') + ' to the power curve', 6000); return;
+    }
     found.sort((a, b) => a.startTime - b.startTime);
     const d0 = new Date(found[0].startTime).toLocaleDateString(), d1 = new Date(found[found.length - 1].startTime).toLocaleDateString();
     const nW = found.length - nErg;
     if (!confirm('Found ' + [nW ? nW + ' on-water row' + (nW === 1 ? '' : 's') : '', nErg ? nErg + ' erg row' + (nErg === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' (' + d0 + ' to ' + d1 + ').'
+      + (c2New ? '\n' + c2New + ' of the erg rows are from Concept2 stroke data.' : '') + (nP ? '\nPlus ' + nP + ' Concept2 piece' + (nP === 1 ? '' : 's') + ' (season CSV, no rests) for the Erg Trends power curve.' : '')
       + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + (indoor ? '\n' + indoor + ' too short, or on the water without GPS - skipped.' : '') + (notRow ? '\n' + notRow + ' other sports - skipped.' : '')
       + '\n\nAdd them to your sessions? They show in the app, count for sector PBs and Head to Head, and in your training load.')) return;
+    if (nP) { c2PiecesMerge(pieces); try { AnalyserDrive.pullPrefs().then(cur => { if (cur) c2PiecesMerge(cur.c2Pieces); return AnalyserDrive.pushPrefs({ c2Pieces: C2_PIECES }); }).catch(() => {}); } catch (e) {} }
     let ok = 0, fail = 0, lastErr = '';
     for (const s of found) {
       toast('Importing ' + (ok + fail + 1) + '/' + found.length + '…', 60000);
@@ -14306,7 +14416,7 @@ async function showStartup(){
       </div></div>
       <div class="sz-actgrp"><div class="sz-actlbl">More</div><div class="sz-actbtns brpill-row">
         <button class="dzbtn dzbtn-sec" id="sz-import" title="Add a session JSON someone else recorded for you to your own sessions"><img src="icons/Import.svg"><span>Import to my sessions</span></button>
-        <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows, on the water and indoor, from a Garmin Connect or Strava data export (zip), or FIT, GPX and TCX files"><img src="icons/Import.svg"><span>Import history</span></button>
+        <button class="dzbtn dzbtn-sec" id="sz-history" title="Add old rows, on the water and indoor, from a Garmin Connect or Strava data export (zip), FIT, GPX and TCX files, or Concept2 Logbook CSV files (stroke data and season export)"><img src="icons/Import.svg"><span>Import history</span></button>
         <button class="dzbtn dzbtn-sec" id="sz-demo"><span>Demo session</span></button>
       </div></div>
     </div>
@@ -16914,9 +17024,10 @@ async function showErgTrends(host) {
   if (!files) { try { files = await AnalyserDrive.list(); } catch (e) { $('_et_status').textContent = 'Could not list Drive sessions'; return; } }
   if (!alive()) return;
   await trDrivePull(); if (!alive()) return;
+  try { const _p = await AnalyserDrive.pullPrefs(); if (_p) c2PiecesMerge(_p.c2Pieces); } catch (e) {}   // 16 Dec: Concept2 season pieces
   const _ts = n => { const m = String(n).match(/RowSess_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : 0; };
   const ergs = files.filter(f => /_ERG(?:_|\.)/.test(f.name)).map(f => ({ f, ts: _ts(f.name) }));
-  if (!ergs.length) { $('_et_status').textContent = 'No erg sessions on Drive yet.'; return; }
+  if (!ergs.length && !Object.keys(C2_PIECES).length) { $('_et_status').textContent = 'No erg sessions on Drive yet.'; return; }
   const db = trDB();
   const okE = f => { const d = db[f.id]; return !!(d && d.e && d.e.ev === ERG_TV && (!d.sz || !f.size || d.sz === String(f.size))) || !!(d && d.efail); };
   let ui = {}; try { ui = JSON.parse(localStorage.getItem('br_ergtr_ui') || '{}') || {}; } catch (e) {}
@@ -16952,7 +17063,7 @@ async function showErgTrends(host) {
     ['_et_kinds', '_et_mets', '_et_bands'].forEach(id => { $(id).style.display = grp ? 'flex' : 'none'; });
     $('_et_grp').style.display = grp ? '' : 'none';
     $('_et_pd').style.display = grp ? 'none' : '';
-    if (!grp) { ergPdDraw($('_et_pd'), done(), rng(), ui); return; }
+    if (!grp) { ergPdDraw($('_et_pd'), done().concat(c2PieceDigests()), rng(), ui); return; }
     const M = ERG_MET.find(m => m.k === ui.k), R = rows(), P = R.map(e => ({ e, v: M.f(e, ui.b) })).filter(x => x.v != null && isFinite(x.v));
     const K = kinds().find(x => x.k === ui.g);
     $('_et_head').textContent = (K ? K.l : '') + ' · ' + M.l + (ui.k === 'wb' && ui.b != null ? ' at ' + ui.b + '–' + (+ui.b + 2) + ' spm' : '');
