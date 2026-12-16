@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_126">
+<meta name="br-build" content="Analyser_261216_127">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17415,12 +17415,14 @@ function ergPdDraw(host, all, rg, ui) {
       const tx = 'All-time 2k ' + fmtTime(Math.round(4 * ergW2Pace(a2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'top'; x.textAlign = 'center'; const tw = x.measureText(tx).width + 8, bx = Math.max(L, Math.min(L + pw - tw, X - tw / 2));
       x.fillStyle = '#6e6e73'; x.fillRect(bx, Y - 26, tw, 16); x.fillStyle = '#fff'; x.fillText(tx, bx + tw / 2, Y - 24); } }
   /* 16 Dec: a season picked: last season's 2k too (hollow diamond, label to the right) */
-  if (sm) { const s2k = at2k(ergEnvOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])));
+  /* 16 Dec: in a session's own power curve the season 2k markers only show if the session was a 2k */
+  const show2k = !ui.compact || !!(sel && sel.dist >= 1990 && sel.dist <= 2010);
+  if (sm && show2k) { const s2k = at2k(ergEnvOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])));
     if (s2k && s2k[0] <= tMax) { const X = sx(s2k[0]), Y = sy(s2k[1]); x.fillStyle = '#fff'; x.strokeStyle = '#6c3483'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
       const tx = prevL + ' 2k ' + fmtTime(Math.round(4 * ergW2Pace(s2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left'; const tw = x.measureText(tx).width + 8, bx = X + 11 + tw > L + pw ? X - 11 - tw : X + 11;
       x.fillStyle = '#6c3483'; x.fillRect(bx, Y - 8, tw, 16); x.fillStyle = '#fff'; x.fillText(tx, bx + 4, Y); } }
   /* 16 Dec: the 2k (Paul's law base) as a black diamond with its time, under the curve */
-  if (p2k && p2k[0] <= tMax) { const X = sx(p2k[0]), Y = sy(p2k[1]); x.fillStyle = '#111'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
+  if (show2k && p2k && p2k[0] <= tMax) { const X = sx(p2k[0]), Y = sy(p2k[1]); x.fillStyle = '#111'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
     const tx = '2k ' + fmtTime(Math.round(4 * ergW2Pace(p2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'top'; x.textAlign = 'center'; const tw = x.measureText(tx).width + 8, bx = Math.max(L, Math.min(L + pw - tw, X - tw / 2));
     x.fillStyle = '#111'; x.fillRect(bx, Y + 10, tw, 16); x.fillStyle = '#fff'; x.fillText(tx, bx + tw / 2, Y + 12); }
   /* 15 Dec: hover (or tap) the PB line: the time, watts, pace and the day the PB was set */
