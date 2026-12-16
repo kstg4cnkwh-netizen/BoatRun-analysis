@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_106">
+<meta name="br-build" content="Analyser_261216_107">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17270,10 +17270,12 @@ function ergPdDraw(host, all, rg, ui) {
     const m = new Map(); P.forEach(e => ergPcPts(e).forEach(q => { if (!(m.get(q[0]) >= q[1])) m.set(q[0], q[1]); }));
     const env = [...m.entries()].sort((a, b) => a[0] - b[0]); for (let i = env.length - 2; i >= 0; i--) if (env[i][1] < env[i + 1][1]) env[i] = [env[i][0], env[i + 1][1]];
     const lf = Q => { const n = Q.length, mx = Q.reduce((a, q) => a + q[0], 0) / n, my = Q.reduce((a, q) => a + q[1], 0) / n; let sxy = 0, sxx = 0; Q.forEach(q => { sxy += (q[0] - mx) * (q[1] - my); sxx += (q[0] - mx) ** 2; }); return { k: sxx > 0 ? sxy / sxx : 0, mx, my }; };
-    let Q = env.filter(q => q[0] >= 60).map(q => [Math.log(q[0]), Math.log(q[1])]);
+    /* 16 Dec: only the peaks: the last point of each flat step (a PB that holds on to a longer
+       time is a plateau, not a peak; fitting the plateaus made the line flat) */
+    let Q = env.filter((q, i) => q[0] >= 60 && (i === env.length - 1 || env[i + 1][1] < q[1])).map(q => [Math.log(q[0]), Math.log(q[1])]);
     if (Q.length < 3) Q = F.map(D => [Math.log(D), Math.log(best[D].v[0])]);
     let L = lf(Q);
-    for (let it = 0; it < 8; it++) { const up = Q.filter(q => q[1] >= L.my + L.k * (q[0] - L.mx) - 1e-9); if (up.length < 2 || up.length === Q.length) break; Q = up; L = lf(Q); }
+    { const up = Q.filter(q => q[1] >= L.my + L.k * (q[0] - L.mx) - 1e-9); if (up.length >= 3 && up.length < Q.length) { const U = lf(up); if (U.k < 0) L = U; } }
     /* Paul's law is drawn from your 2k on the PB curve (the piece it is meant to predict from), else your longest piece */
     let a2 = env.find(q => q[0] * 500 / ergW2Pace(q[1]) >= 2000) || env[env.length - 1] || [Math.exp(L.mx), Math.exp(L.my)];
     const kr = ergPaulK(a2[1]), ra = Math.log(a2[0]), rw = Math.log(a2[1]);
