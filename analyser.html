@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_110">
+<meta name="br-build" content="Analyser_261216_111">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17369,8 +17369,12 @@ function ergPdDraw(host, all, rg, ui) {
     const tl = Math.exp(t0 + (Math.min(L + pw, Math.max(L, mx)) - L) / pw * (t1 - t0));
     let q = bestC[0]; bestC.forEach(p => { if (Math.abs(Math.log(p[0] / tl)) < Math.abs(Math.log(q[0] / tl))) q = p; });
     const X = sx(q[0]), Y = sy(q[1]), e = q[2];
+    /* 16 Dec: the all-time PB at this time (any period but All) */
+    let a = null; if (prevC.length) { a = prevC[0]; prevC.forEach(p => { if (Math.abs(Math.log(p[0] / q[0])) < Math.abs(Math.log(a[0] / q[0]))) a = p; }); }
+    const pW = pFit ? D => Math.exp(pFit.my + pFit.k * (Math.log(D) - pFit.mx)) : null;
     x.putImageData(snap, 0, 0); x.save(); x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.strokeStyle = 'rgba(192,57,43,.5)'; x.lineWidth = 1; x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke();
+    if (a) { x.fillStyle = '#8e8e93'; x.beginPath(); x.arc(X, sy(a[1]), 4, 0, Math.PI * 2); x.fill(); }
     if (fit) [[fitW(q[0]), '#27ae60'], [fit.ref(q[0]), txc]].forEach(([w, c]) => { const yy = sy(w); if (yy < T || yy > T + ph) return; x.fillStyle = c; x.beginPath(); x.arc(X, yy, 3.5, 0, Math.PI * 2); x.fill(); });   // 16 Dec
     x.fillStyle = '#fff'; x.strokeStyle = '#c0392b'; x.lineWidth = 2.5; x.beginPath(); x.arc(X, Y, 5, 0, Math.PI * 2); x.fill(); x.stroke(); x.restore();
     /* 16 Dec: your PB at this time, what your best fit predicts and what Paul's law gives */
@@ -17378,8 +17382,9 @@ function ergPdDraw(host, all, rg, ui) {
     const row = (lbl, col, w, r, l) => '<tr><td style="padding:1px 6px 1px 0;font-weight:800;color:' + col + ';">' + lbl + '</td><td style="' + td + 'font-weight:800;">' + fmtPace1(ergW2Pace(w)) + '</td><td style="' + td + '">' + Math.round(w) + ' W</td><td style="' + td + '">' + dm(w) + '</td><td style="' + td + '">' + (r ? r.toFixed(1) : '') + '</td><td style="' + td + '">' + (l ? l.toFixed(2) + ' m' : '') + '</td></tr>';
     tip.innerHTML = '<b>' + (q[0] < 60 ? q[0] + ' s' : fmtTime(q[0])) + '</b>'
       + '<table style="border-collapse:collapse;margin-top:3px;"><tr style="font-size:10px;font-weight:700;"><td></td><td style="' + td + '">/500m</td><td style="' + td + '">Watts</td><td style="' + td + '">Distance</td><td style="' + td + '">Rate</td><td style="' + td + '">Length</td></tr>'
-      + row('Your PB', '#c0392b', q[1], q[3], q[4]) + (fit ? row('Peaks line', '#27ae60', fitW(q[0])) + row('Paul\u2019s law', 'var(--text)', fit.ref(q[0])) : '') + '</table>'
-      + (e ? '<div style="margin-top:3px;">PB set <b>' + new Date(e.t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b> &middot; ' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</div>' : '');
+      + row(a ? 'PB this period' : 'Your PB', '#c0392b', q[1], q[3], q[4]) + (a ? row('All-time PB', '#8e8e93', a[1], a[3], a[4]) : '') + (fit ? row('Peaks line', '#27ae60', fitW(q[0])) + (pW ? row('All-time peaks', '#8e8e93', pW(q[0])) : '') + row('Paul\u2019s law', 'var(--text)', fit.ref(q[0])) : '') + '</table>'
+      + (e ? '<div style="margin-top:3px;">' + (a ? 'This period: ' : 'PB set ') + '<b>' + new Date(e.t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b> &middot; ' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</div>' : '')
+      + (a && a[2] ? '<div>All-time: <b>' + new Date(a[2].t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b> &middot; ' + _secEsc(a[2].lab || '') + ' &middot; ' + fmtTime(a[2].dur) + '</div>' : '');
     tip.style.display = ''; const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(W - tw, X + 12 + tw > W ? X - tw - 12 : X + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(H - th, Y - th - 10)) + 'px';
   };
