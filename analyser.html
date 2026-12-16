@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_111">
+<meta name="br-build" content="Analyser_261216_112">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17348,8 +17348,9 @@ function ergPdDraw(host, all, rg, ui) {
   x.save(); x.beginPath(); x.rect(L, T - 4, pw, ph + 8); x.clip();
   /* 16 Dec: Paul's law (dashed) and your best fit (green), drawn at every step so they curve as they should */
   const fitW = D => Math.exp(fit.my + fit.k * (Math.log(D) - fit.mx)), fT = ERG_PC_T.filter(D => D < tMax).concat([tMax]);
-  if (fit) { const ln = (f, col, dash, lw) => { x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); fT.forEach((D, i) => { const y = sy(f(D)); i ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); };
-    ln(fit.ref, txc, [6, 5], 1.5); if (pFit) ln(D => Math.exp(pFit.my + pFit.k * (Math.log(D) - pFit.mx)), '#8e8e93', [2, 4], 2); ln(fitW, '#27ae60', [], 2); }
+  if (fit) { const ln = (f, col, dash, lw, t0) => { x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); let i = 0; fT.forEach(D => { if (t0 && D < t0) return; const y = sy(f(D)); i++ ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); };
+    /* 16 Dec: the peaks lines only from 1 min, the part they are fitted to */
+    ln(fit.ref, txc, [6, 5], 1.5); if (pFit) ln(D => Math.exp(pFit.my + pFit.k * (Math.log(D) - pFit.mx)), '#8e8e93', [2, 4], 2, 60); ln(fitW, '#27ae60', [], 2, 60); }
   const path = C => { x.beginPath(); C.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); };
   /* a tapped session: its curve, with the area under it shaded out to its full length */
   if (selC.length) { path(selC); x.lineTo(sx(selC[selC.length - 1][0]), T + ph); x.lineTo(sx(selC[0][0]), T + ph); x.closePath(); x.fillStyle = 'rgba(30,136,229,.18)'; x.fill(); }
@@ -17375,14 +17376,14 @@ function ergPdDraw(host, all, rg, ui) {
     x.putImageData(snap, 0, 0); x.save(); x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.strokeStyle = 'rgba(192,57,43,.5)'; x.lineWidth = 1; x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke();
     if (a) { x.fillStyle = '#8e8e93'; x.beginPath(); x.arc(X, sy(a[1]), 4, 0, Math.PI * 2); x.fill(); }
-    if (fit) [[fitW(q[0]), '#27ae60'], [fit.ref(q[0]), txc]].forEach(([w, c]) => { const yy = sy(w); if (yy < T || yy > T + ph) return; x.fillStyle = c; x.beginPath(); x.arc(X, yy, 3.5, 0, Math.PI * 2); x.fill(); });   // 16 Dec
+    if (fit) [[q[0] >= 60 ? fitW(q[0]) : NaN, '#27ae60'], [fit.ref(q[0]), txc]].forEach(([w, c]) => { const yy = sy(w); if (yy < T || yy > T + ph) return; x.fillStyle = c; x.beginPath(); x.arc(X, yy, 3.5, 0, Math.PI * 2); x.fill(); });   // 16 Dec
     x.fillStyle = '#fff'; x.strokeStyle = '#c0392b'; x.lineWidth = 2.5; x.beginPath(); x.arc(X, Y, 5, 0, Math.PI * 2); x.fill(); x.stroke(); x.restore();
     /* 16 Dec: your PB at this time, what your best fit predicts and what Paul's law gives */
     const td = 'padding:1px 6px;text-align:right;', dm = w => Math.round(q[0] * 500 / ergW2Pace(w)).toLocaleString() + ' m';
     const row = (lbl, col, w, r, l) => '<tr><td style="padding:1px 6px 1px 0;font-weight:800;color:' + col + ';">' + lbl + '</td><td style="' + td + 'font-weight:800;">' + fmtPace1(ergW2Pace(w)) + '</td><td style="' + td + '">' + Math.round(w) + ' W</td><td style="' + td + '">' + dm(w) + '</td><td style="' + td + '">' + (r ? r.toFixed(1) : '') + '</td><td style="' + td + '">' + (l ? l.toFixed(2) + ' m' : '') + '</td></tr>';
     tip.innerHTML = '<b>' + (q[0] < 60 ? q[0] + ' s' : fmtTime(q[0])) + '</b>'
       + '<table style="border-collapse:collapse;margin-top:3px;"><tr style="font-size:10px;font-weight:700;"><td></td><td style="' + td + '">/500m</td><td style="' + td + '">Watts</td><td style="' + td + '">Distance</td><td style="' + td + '">Rate</td><td style="' + td + '">Length</td></tr>'
-      + row(a ? 'PB this period' : 'Your PB', '#c0392b', q[1], q[3], q[4]) + (a ? row('All-time PB', '#8e8e93', a[1], a[3], a[4]) : '') + (fit ? row('Peaks line', '#27ae60', fitW(q[0])) + (pW ? row('All-time peaks', '#8e8e93', pW(q[0])) : '') + row('Paul\u2019s law', 'var(--text)', fit.ref(q[0])) : '') + '</table>'
+      + row(a ? 'PB this period' : 'Your PB', '#c0392b', q[1], q[3], q[4]) + (a ? row('All-time PB', '#8e8e93', a[1], a[3], a[4]) : '') + (fit ? (q[0] >= 60 ? row('Peaks line', '#27ae60', fitW(q[0])) + (pW ? row('All-time peaks', '#8e8e93', pW(q[0])) : '') : '') + row('Paul\u2019s law', 'var(--text)', fit.ref(q[0])) : '') + '</table>'
       + (e ? '<div style="margin-top:3px;">' + (a ? 'This period: ' : 'PB set ') + '<b>' + new Date(e.t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b> &middot; ' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</div>' : '')
       + (a && a[2] ? '<div>All-time: <b>' + new Date(a[2].t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b> &middot; ' + _secEsc(a[2].lab || '') + ' &middot; ' + fmtTime(a[2].dur) + '</div>' : '');
     tip.style.display = ''; const tw = tip.offsetWidth, th = tip.offsetHeight;
