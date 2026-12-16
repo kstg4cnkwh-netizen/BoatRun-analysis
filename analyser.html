@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_113">
+<meta name="br-build" content="Analyser_261216_114">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17325,12 +17325,13 @@ function ergPdDraw(host, all, rg, ui) {
   SL.forEach(e => { const L = pbs.get(e) || [], on = sel === e;
     sl += '<div data-pds="' + e.t + '" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 8px;border-top:1px solid var(--border);cursor:pointer;font-size:13px;' + (on ? 'background:var(--s2);border-left:4px solid #1E88E5;' : '') + '">'
       + '<span style="width:78px;font-weight:700;">' + dS(e.t) + '</span><span style="flex:1;min-width:120px;">' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</span>'
-      + [60, 300, 1200].map(D => '<span style="width:84px;">' + (e.pd[D] ? ergPdLbl(D) + ' <b>' + e.pd[D][0] + '</b>' : '') + '</span>').join('')
-      + (L.length ? '<span style="display:flex;gap:4px;flex-wrap:wrap;">' + L.map(D => '<span style="background:#c0392b;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:800;">PB ' + ergPdLbl(D) + '</span>').join('') + '</span>' : '')
+      /* 16 Dec: total metres; watts only where the session set a PB */
+      + '<span style="width:84px;text-align:right;font-weight:700;">' + (e.dist > 0 ? Math.round(e.dist).toLocaleString() + ' m' : '') + '</span>'
+      + '<span style="display:flex;gap:4px;flex-wrap:wrap;min-width:150px;">' + L.map(D => '<span style="background:#c0392b;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:800;">PB ' + ergPdLbl(D) + ' ' + e.pd[D][0] + ' W</span>').join('') + '</span>'
       + '<button data-pdx="' + e.t + '" class="hbtn" style="margin-left:auto;font-size:11px;padding:3px 8px;" title="Leave this session out of the power curve and PBs">Leave out</button>'
       + '</div>'; });
   if (XL.length) { sl += '<div style="font-size:13px;font-weight:800;margin:14px 0 4px;">Left out (' + XL.length + ')</div>';
-    XL.forEach(e => { sl += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--border);font-size:13px;"><span style="width:78px;font-weight:700;">' + dS(e.t) + '</span><span style="flex:1;">' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</span><button data-pdin="' + e.t + '" class="hbtn" style="font-size:11px;padding:3px 8px;">Put back</button></div>'; }); }
+    XL.forEach(e => { sl += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--border);font-size:13px;"><span style="width:78px;font-weight:700;">' + dS(e.t) + '</span><span style="flex:1;">' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</span><span style="width:84px;text-align:right;font-weight:700;">' + (e.dist > 0 ? Math.round(e.dist).toLocaleString() + ' m' : '') + '</span><button data-pdin="' + e.t + '" class="hbtn" style="font-size:11px;padding:3px 8px;">Put back</button></div>'; }); }
   host.innerHTML = verdict + '<div style="position:relative;height:300px;"><canvas id="_pd_cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;"></canvas><div id="_pd_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s1);border:1px solid var(--border);border-left:4px solid #c0392b;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:2;"></div></div>'
     + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#c0392b;">\u25CF\u2014</b> Best in this period</span>' + (fit ? '<span><b style="color:#27ae60;">\u2014\u2014</b> Line along your peaks</span><span><b>- - -</b> Paul\u2019s law from your 2k</span>' : '') + (ui.p !== 'All' ? '<span><b style="color:#8e8e93;">\u2014\u2014</b> All-time best</span>' : '') + (pFit ? '<span><b style="color:#8e8e93;">\u00B7\u00B7\u00B7\u00B7</b> All-time peaks</span>' : '') + (sel ? '<span><b style="color:#1E88E5;">\u25CF\u2014</b> ' + dS(sel.t) + '</span>' : '') + '</div>'
     + tb + sl
