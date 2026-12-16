@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_116">
+<meta name="br-build" content="Analyser_261216_117">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17338,7 +17338,7 @@ function ergPdDraw(host, all, rg, ui) {
       + '<span style="width:78px;font-weight:700;">' + dS(e.t) + '</span><span style="flex:1;min-width:120px;">' + _secEsc(e.lab || '') + ' &middot; ' + fmtTime(e.dur) + '</span>'
       + '<span style="width:84px;text-align:right;font-weight:700;">' + (e.dist > 0 ? Math.round(e.dist).toLocaleString() + ' m' : '') + '</span>'
       + '<span style="min-width:110px;font-weight:700;color:' + o.col + ';">' + o.R.map(r => r.a === r.b ? tS(r.a) : tS(r.a) + '\u2013' + tS(r.b)).join(', ') + '</span>'
-      + '<span style="display:flex;gap:4px;flex-wrap:wrap;min-width:150px;">' + K.map(D => '<span style="background:' + o.col + ';color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:800;">' + ergPdLbl(D) + ' ' + best[D].v[0] + ' W</span>').join('') + '</span>'
+      + '<span style="display:flex;gap:4px;flex-wrap:wrap;min-width:150px;">' + K.map(D => '<span style="background:' + o.col + ';color:#fff;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:800;text-align:center;line-height:1.3;">' + ergPdLbl(D) + ' ' + best[D].v[0] + ' W<br>' + fmtPace1(ergW2Pace(best[D].v[0])) + ' /500m</span>')   /* 16 Dec: pace under the watts */.join('') + '</span>'
       + '<button data-pdx="' + e.t + '" class="pdx-btn" style="margin-left:auto;" title="Leave this session out of the power curve and PBs">Leave out</button>'
       + '</div>'; });
   if (XL.length) { sl += '<div style="font-size:13px;font-weight:800;margin:14px 0 4px;">Left out (' + XL.length + ')</div>';
