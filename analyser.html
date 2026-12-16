@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_121">
+<meta name="br-build" content="Analyser_261216_122">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17404,6 +17404,11 @@ function ergPdDraw(host, all, rg, ui) {
   x.restore();
   x.font = 'bold 11px -apple-system,sans-serif'; x.fillStyle = '#c0392b'; x.textBaseline = 'bottom'; x.textAlign = 'center';
   Ds.forEach(D => x.fillText(best[D].v[0], sx(D), sy(best[D].v[0]) - 7));
+  /* 16 Dec: the all-time 2k on the grey all-time curve (grey diamond, label above), unless it is the same piece */
+  { const a2k = prevC.length ? at2k(prevC) : null;
+    if (a2k && a2k[0] <= tMax && !(p2k && p2k[2] === a2k[2])) { const X = sx(a2k[0]), Y = sy(a2k[1]); x.fillStyle = '#8e8e93'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
+      const tx = 'All-time 2k ' + fmtTime(Math.round(4 * ergW2Pace(a2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'top'; x.textAlign = 'center'; const tw = x.measureText(tx).width + 8, bx = Math.max(L, Math.min(L + pw - tw, X - tw / 2));
+      x.fillStyle = '#6e6e73'; x.fillRect(bx, Y - 26, tw, 16); x.fillStyle = '#fff'; x.fillText(tx, bx + tw / 2, Y - 24); } }
   /* 16 Dec: the 2k (Paul's law base) as a black diamond with its time, under the curve */
   if (p2k && p2k[0] <= tMax) { const X = sx(p2k[0]), Y = sy(p2k[1]); x.fillStyle = '#111'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
     const tx = '2k ' + fmtTime(Math.round(4 * ergW2Pace(p2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'top'; x.textAlign = 'center'; const tw = x.measureText(tx).width + 8, bx = Math.max(L, Math.min(L + pw - tw, X - tw / 2));
