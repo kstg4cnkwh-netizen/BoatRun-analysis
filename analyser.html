@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_118">
+<meta name="br-build" content="Analyser_261216_119">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17292,6 +17292,8 @@ function ergPdDraw(host, all, rg, ui) {
   const Ds = ERG_PD_T.filter(D => best[D]);
   if (!Ds.length) { host.innerHTML = '<div style="padding:30px 10px;text-align:center;font-size:13px;">No erg sessions in this period.</div>'; return; }
   const sel = P.find(e => e.t === ui.s) || null;
+  /* 16 Dec: your 2k in this period (the first step of the curve past 2000 m), as Paul's law is drawn from it */
+  const C0 = ergEnvOf(P), at2k = C => C.find(p => p[0] * 500 / ergW2Pace(p[1]) >= 2000) || null, p2k = at2k(C0);
   /* fit watts ~ time^k over 1 to 30 min; compare with Paul's law */
   const F = Ds.filter(D => D >= 60 && D <= 1800);
   let fit = null;
@@ -17318,21 +17320,28 @@ function ergPdDraw(host, all, rg, ui) {
   const th = 'text-align:right;padding:4px 6px;font-size:11px;font-weight:700;', td = 'text-align:right;padding:5px 6px;font-size:13px;';
   const dS = t => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' });
   let tb = '<table style="width:100%;border-collapse:collapse;margin-top:10px;"><tr><th style="' + th + 'text-align:left;">Time</th><th style="' + th + '">Best watts</th><th style="' + th + '">Pace</th><th style="' + th + '">Rate</th><th style="' + th + '">Drive length</th><th style="' + th + '">m / stroke</th>' + (fit ? '<th style="' + th + '">vs usual</th>' : '') + (Object.keys(prev).length ? '<th style="' + th + '">' + prevL + '</th>' : '') + (sel ? '<th style="' + th + 'color:#1E88E5;">This session</th>' : '') + '<th style="' + th + '">When</th></tr>';
+  /* 16 Dec: a 2k row, in time order: Paul's law is drawn from it */
+  let did2k = !p2k; const row2k = () => { did2k = true; const w = Math.round(p2k[1]), pc = ergW2Pace(w), p0 = sm ? at2k(ergEnvOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0]))) : null, s2 = sel ? at2k(ergPcPts(sel)) : null;
+    tb += '<tr style="border-top:1px solid var(--border);background:var(--s2);"><td style="' + td + 'text-align:left;font-weight:800;">2k <span style="font-weight:600;">' + fmtTime(Math.round(4 * pc)) + '</span></td><td style="' + td + 'font-weight:800;">' + w + ' W</td><td style="' + td + '">' + fmtPace(pc) + '</td><td style="' + td + '">' + (p2k[3] != null ? (+p2k[3]).toFixed(1) : '—') + '</td><td style="' + td + '">' + (p2k[4] != null ? (+p2k[4]).toFixed(2) + ' m' : '—') + '</td><td style="' + td + '">—</td>'
+      + (fit ? '<td style="' + td + 'font-weight:700;">Paul\u2019s base</td>' : '')
+      + (Object.keys(prev).length ? '<td style="' + td + '">' + (p0 ? Math.round(p0[1]) + ' W <span style="font-weight:700;color:' + (w >= p0[1] ? '#27ae60' : '#E53935') + ';">' + (w >= p0[1] ? '+' : '') + Math.round((w / p0[1] - 1) * 100) + '%</span>' : '—') + '</td>' : '')
+      + (sel ? '<td style="' + td + 'color:#1E88E5;font-weight:700;">' + (s2 ? Math.round(s2[1]) + ' W' + (s2[2] != null ? ' @ ' + (+s2[2]).toFixed(0) : '') : '—') + '</td>' : '')
+      + '<td style="' + td + '">' + (p2k[2] ? dS(p2k[2].t) : '') + '</td></tr>'; };
   Ds.forEach(D => { const b = best[D], v = b.v, rf = fit ? Math.round((v[0] / fit.ref(D) - 1) * 100) : null, sv = sel && sel.pd[D];
+    if (!did2k && p2k[0] < D) row2k();
     tb += '<tr style="border-top:1px solid var(--border);"><td style="' + td + 'text-align:left;font-weight:800;">' + ergPdLbl(D) + '</td><td style="' + td + 'font-weight:800;">' + v[0] + ' W</td><td style="' + td + '">' + fmtPace(ergW2Pace(v[0])) + '</td><td style="' + td + '">' + (v[1] != null ? v[1].toFixed(1) : '—') + '</td><td style="' + td + '">' + (v[2] != null ? v[2].toFixed(2) + ' m' : '—') + '</td><td style="' + td + '">' + (v[3] != null ? v[3].toFixed(1) : '—') + '</td>'
       + (fit ? '<td style="' + td + 'font-weight:700;color:' + (rf >= 3 ? '#27ae60' : rf <= -3 ? '#E53935' : 'var(--text)') + ';">' + (rf > 0 ? '+' : '') + rf + '%</td>' : '')
       + (Object.keys(prev).length ? '<td style="' + td + '">' + (prev[D] ? prev[D] + ' W <span style="font-weight:700;color:' + (v[0] >= prev[D] ? '#27ae60' : '#E53935') + ';">' + (v[0] >= prev[D] ? '+' : '') + Math.round((v[0] / prev[D] - 1) * 100) + '%</span>' : '—') + '</td>' : '')
       + (sel ? '<td style="' + td + 'color:#1E88E5;font-weight:700;">' + (sv ? sv[0] + ' W' + (sv[1] != null ? ' @ ' + sv[1].toFixed(0) : '') : '—') + '</td>' : '')
       + '<td style="' + td + '">' + dS(b.e.t) + '</td></tr>'; });
+  if (!did2k) row2k();
   tb += '</table>';
   /* 16 Dec: only the sessions that make the curve for this period: each one's stretch of the
      curve gets its own colour, as a band under the curve and a swatch in the list */
   const PDC = ['#e67e22', '#8e44ad', '#16a085', '#2980b9', '#d4ac0d', '#e84393', '#00897b', '#6c5ce7', '#a0522d', '#c2185b', '#3949ab', '#7cb342'];
-  const runs = [], own = new Map(), C0 = ergEnvOf(P); {C0.forEach((p, i) => { const r = runs[runs.length - 1]; if (r && r.e === p[2]) { r.i1 = i; r.b = p[0]; } else runs.push({ e: p[2], i0: i, i1: i, a: p[0], b: p[0] }); }); }
+  const runs = [], own = new Map(); {C0.forEach((p, i) => { const r = runs[runs.length - 1]; if (r && r.e === p[2]) { r.i1 = i; r.b = p[0]; } else runs.push({ e: p[2], i0: i, i1: i, a: p[0], b: p[0] }); }); }
   runs.forEach(r => { if (!own.has(r.e)) own.set(r.e, { col: PDC[own.size % PDC.length], R: [] }); own.get(r.e).R.push(r); });
   const SL = [...own.keys()].sort((a, b) => b.t - a.t);
-  /* 16 Dec: your 2k in this period (the first step of the curve past 2000 m), as Paul's law is drawn from it */
-  const p2k = C0.find(p => p[0] * 500 / ergW2Pace(p[1]) >= 2000) || null;
   let sl = '<div style="font-size:13px;font-weight:800;margin:16px 0 4px;">Sessions that make this curve</div><div style="font-size:12px;margin-bottom:6px;">Each colour is where on the curve that session is your best in this period. Tap a session to put its whole curve on the chart. <b>Leave out</b> a session that wasn\u2019t one continuous piece (intervals logged as one) so it doesn\u2019t count.</div>';
   const tS = t => t < 60 ? t + ' s' : fmtTime(t);
   SL.forEach(e => { const o = own.get(e), on = sel === e, K = ERG_PD_T.filter(D => best[D] && best[D].e === e);
