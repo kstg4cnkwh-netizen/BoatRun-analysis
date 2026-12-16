@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261216_130">
+<meta name="br-build" content="Analyser_261216_131">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9101,16 +9101,7 @@ const C2L = {
     if (done) return 0;
     /* pieces: start = old t - length */
     const P = {}; Object.keys(C2_PIECES).forEach(k => { const x = C2_PIECES[k]; if (x && !x.st && x.t > 0 && x.dur > 0) P[k] = { ...x, t: Math.round(x.t - x.dur * 1000), st: 1, rev: Date.now() }; });
-    const F = have.filter(f => f.appProperties && f.appProperties.sid && /_ERG(?:_|\.)/.test(f.name || '')).map(f => { const m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return { f, st: +f.appProperties.sid, w: m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) : 0 }; }).filter(x => x.st > 0 && x.w > 0);
-    const cand = [];
-    F.forEach(c => { const g = F.find(g => g !== c && Math.abs(c.w - g.w) <= Math.max(20, g.w * 0.03) && c.st - g.st >= (g.w - 180) * 1000 && c.st - g.st <= (g.w + 3600) * 1000); if (g) cand.push({ c, g }); });
-    const dup = [];
-    for (const { c, g } of cand) {
-      toast('Checking for Concept2 copies… ' + (dup.length) + ' found', 20000);
-      try { const a = await AnalyserDrive.fetchSession(c.f.id), b = await AnalyserDrive.fetchSession(g.f.id);
-        const isC2 = x => !!(x && x.imported && /concept2/i.test(String(x.imported.from || '')));
-        if (isC2(a) && !isC2(b)) dup.push(c.f); } catch (e) {}
-    }
+    const dup = [];   /* 17 Dec: copies of sessions are now found by tidy() */
     const nP = Object.keys(P).length;
     if (dup.length && !confirm('Found ' + dup.length + ' Concept2 Logbook import' + (dup.length === 1 ? '' : 's') + ' that copy a session already in BoatRun (they came in starting when the real one finished).\n\nDelete the copies? Your own sessions stay.')) { dup.length = 0; }
     let del = 0;
@@ -9120,47 +9111,67 @@ const C2L = {
     if (del) toast('Deleted ' + del + ' Concept2 cop' + (del === 1 ? 'y' : 'ies'), 5000);
     return del;
   },
-  /* 16 Dec: the other Logbook imports from before the fix (no BoatRun copy) start late by their
-     own length. Move each back: a new Drive file at the real start, the old one deleted. Only
-     files made since the import arrived (16 Dec) are opened, and only Concept2 imports changed. */
-  async fixTimes(have) {
-    let done = 0; try { done = +localStorage.getItem('br_c2l_fix2') || 0; } catch (e) {}
-    if (done) return 0;
-    const since = Date.parse('2026-12-16T00:00:00Z');
-    const C = have.filter(f => /_ERG(?:_|\.)/.test(f.name || '') && f.appProperties && f.appProperties.sid && Date.parse(f.createdTime || '') >= since);
-    const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return { id: f.id, a: st, b: st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000) }; });
-    const todo = []; let i = 0;
+  /* 17 Dec: runs on every "get new" (the one-off fixes missed some). Opens each erg file made
+     since the Concept2 import arrived once (remembered in br_c2l_chk), then:
+     - a Concept2 import that sits on one of your own sessions is a copy: deleted;
+     - two Concept2 imports of the same workout (Analyser and phone): the right-timed one is kept;
+     - an import from before the timing fix starts late by its own length: moved back. */
+  _okStart(s) {
+    if (s.imported && s.imported.st) return true;
+    const m = /(Metrics|Analyser)_(\d{6})_(\d+)/.exec(String(s.appBuild || ''));
+    if (!m) return false;
+    const v = +m[2] * 1000 + +m[3];
+    return v >= 261216000 + (m[1] === 'Metrics' ? 224 : 129);
+  },
+  async tidy(have) {
+    const since = Date.parse('2026-12-15T12:00:00Z');
+    let K = {}; try { K = JSON.parse(localStorage.getItem('br_c2l_chk') || '{}') || {}; } catch (e) {}
+    const F = have.filter(f => f.appProperties && f.appProperties.sid);
+    const C = F.filter(f => /_ERG(?:_|\.)/.test(f.name || '') && Date.parse(f.createdTime || '') >= since && !K[f.id]);
+    let i = 0;
     for (const f of C) {
       toast('Checking Concept2 imports… ' + (++i) + '/' + C.length, 20000);
-      try { const s = await AnalyserDrive.fetchSession(f.id); if (s && s.imported && /concept2/i.test(String(s.imported.from || '')) && !s.imported.st && s.startTime > 0 && s.duration > 0) todo.push({ f, s }); } catch (e) { if (driveAuthExpired(e)) return 0; }
-    }
-    try { localStorage.setItem('br_c2l_fix2', '1'); } catch (e) {}
-    if (!todo.length) return 0;
-    if (!confirm(todo.length + ' Concept2 Logbook import' + (todo.length === 1 ? '' : 's') + ' from earlier start late by their own length (the Logbook gives the finish time).\n\nMove them to their real start times?')) return 0;
-    let ok = 0, gone = 0, fail = 0;
-    for (const { f, s } of todo) {
-      toast('Fixing times ' + (ok + gone + fail + 1) + '/' + todo.length + '…', 60000);
       try {
-        const d = Math.round(s.duration * 1000), n = JSON.parse(JSON.stringify(s));
-        n.startTime = s.startTime - d; n.endTime = (s.endTime || s.startTime + d) - d; n.id = String(n.startTime); n.imported.st = 1;
-        (n.strokes || []).forEach(k => { if (k.t > 0) k.t -= d; }); (n.hrTrace || []).forEach(k => { if (k.t > 0) k.t -= d; });
-        /* now on top of a session of yours: it was a copy, so it just goes */
-        const dupe = spans.some(x => x.id !== f.id && Math.min(x.b, n.endTime) - Math.max(x.a, n.startTime) > Math.min(x.b - x.a, n.endTime - n.startTime) * 0.3);
-        if (!dupe) {
-          const meta = { name: impSessionFilename(n), description: ' ', appProperties: { sid: n.id }, mimeType: 'application/json', parents: ['appDataFolder'] };
-          const form = new FormData();
-          form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
-          form.append('file', new Blob([JSON.stringify(n)], { type: 'application/json' }));
-          const r = await AnalyserDrive._api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, 'Import', 60000);
-          AnalyserDrive._ok(r, 'Import');
-        }
-        await AnalyserDrive.deleteFile(f.id); await AnalyserDrive.tombstoneSession(f.name, f.appProperties && f.appProperties.sid);
-        dupe ? gone++ : ok++;
-      } catch (e) { if (driveAuthExpired(e)) return ok + gone; fail++; }
+        const x = await AnalyserDrive.fetchSession(f.id), c2 = !!(x && x.imported && /concept2/i.test(String(x.imported.from || '')));
+        K[f.id] = c2 && x.startTime > 0 && x.duration > 0 ? [1, this._okStart(x) ? 1 : 0, x.startTime, x.endTime || x.startTime + x.duration * 1000, x.duration] : [0];
+      } catch (e) { if (driveAuthExpired(e)) return 0; }
     }
-    toast('Concept2: ' + ok + ' moved to the real start' + (gone ? ', ' + gone + ' cop' + (gone === 1 ? 'y' : 'ies') + ' of your sessions deleted' : '') + (fail ? ', ' + fail + ' failed' : ''), 8000);
-    if (fail) { try { localStorage.removeItem('br_c2l_fix2'); } catch (e) {} }
-    return ok + gone;
+    const keepK = () => { try { localStorage.setItem('br_c2l_chk', JSON.stringify(K)); } catch (e) {} };
+    const isC = f => K[f.id] && K[f.id][0] === 1;
+    const win = f => { const k = K[f.id]; return k[1] ? [k[2], k[3]] : [k[2] - k[4] * 1000, k[3] - k[4] * 1000]; };
+    const ov = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > Math.min(a[1] - a[0], b[1] - b[0]) * 0.3;
+    const own = F.filter(f => !isC(f)).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
+    const cs = F.filter(isC).sort((a, b) => (K[b.id][1] - K[a.id][1]) || (Date.parse(a.createdTime || '') - Date.parse(b.createdTime || '')));
+    const del = [], move = [], kept = [];
+    cs.forEach(f => { const w = win(f); if (own.some(o => ov(o, w)) || kept.some(k => ov(win(k), w))) del.push(f); else { kept.push(f); if (!K[f.id][1]) move.push(f); } });
+    keepK();
+    if (!del.length && !move.length) return 0;
+    if (!confirm('Concept2 Logbook imports:' + (del.length ? '\n' + del.length + ' cop' + (del.length === 1 ? 'y' : 'ies') + ' of sessions already in BoatRun' : '') + (move.length ? '\n' + move.length + ' starting late by their own length (the Logbook gives the finish time)' : '')
+      + '\n\n' + [del.length ? 'Delete the copies' : '', move.length ? 'move the late ones to their real start' : ''].filter(Boolean).join(' and ') + '? Your own sessions stay.')) return 0;
+    let nd = 0, nm = 0, fail = 0;
+    for (const f of del) {
+      toast('Deleting copies ' + (nd + fail + 1) + '/' + del.length + '…', 60000);
+      try { await AnalyserDrive.deleteFile(f.id); await AnalyserDrive.tombstoneSession(f.name, f.appProperties && f.appProperties.sid); delete K[f.id]; nd++; } catch (e) { if (driveAuthExpired(e)) { keepK(); return nd; } fail++; }
+    }
+    for (const f of move) {
+      toast('Fixing times ' + (nm + 1) + '/' + move.length + '…', 60000);
+      try {
+        const x = await AnalyserDrive.fetchSession(f.id), d = Math.round(x.duration * 1000), n = JSON.parse(JSON.stringify(x));
+        n.startTime = x.startTime - d; n.endTime = (x.endTime || x.startTime + d) - d; n.id = String(n.startTime); n.imported.st = 1;
+        (n.strokes || []).forEach(k => { if (k.t > 0) k.t -= d; }); (n.hrTrace || []).forEach(k => { if (k.t > 0) k.t -= d; });
+        const meta = { name: impSessionFilename(n), description: ' ', appProperties: { sid: n.id }, mimeType: 'application/json', parents: ['appDataFolder'] };
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+        form.append('file', new Blob([JSON.stringify(n)], { type: 'application/json' }));
+        const r = await AnalyserDrive._api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, 'Import', 60000);
+        AnalyserDrive._ok(r, 'Import');
+        const { id } = await r.json(); if (id) K[id] = [1, 1, n.startTime, n.endTime, n.duration];
+        await AnalyserDrive.deleteFile(f.id); await AnalyserDrive.tombstoneSession(f.name, f.appProperties && f.appProperties.sid); delete K[f.id]; nm++;
+      } catch (e) { if (driveAuthExpired(e)) { keepK(); return nd + nm; } fail++; }
+    }
+    keepK();
+    toast('Concept2: ' + [nd ? nd + ' cop' + (nd === 1 ? 'y' : 'ies') + ' deleted' : '', nm ? nm + ' moved to the real start' : ''].filter(Boolean).join(', ') + (fail ? ', ' + fail + ' failed' : ''), 8000);
+    return nd + nm;
   },
   async importNew() {
     if (this._busy) return; this._busy = true;
@@ -9169,7 +9180,7 @@ const C2L = {
       try { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); }
       catch (e) { if (!driveAuthExpired(e)) toast('Could not read Drive: ' + e.message); return; }
       try { const n = await this.fixOld(have); if (n) { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); } } catch (e) { console.warn('c2 fixOld', e); }
-      try { const n = await this.fixTimes(have); if (n) { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); } } catch (e) { console.warn('c2 fixTimes', e); }
+      try { const n = await this.tidy(have); if (n) { AnalyserDrive._invalidateFolder(); have = await AnalyserDrive._listFolder(); try { showStartup(); } catch (e) {} } } catch (e) { console.warn('c2 tidy', e); }
       const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
       const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
       let seenIds = {}; try { seenIds = JSON.parse(localStorage.getItem('br_c2l_seen') || '{}') || {}; } catch (e) {}
