@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_138">
+<meta name="br-build" content="Analyser_261218_139">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9124,14 +9124,14 @@ const C2L = {
     const v = +m[2] * 1000 + +m[3];
     return v >= 261216000 + (m[1] === 'Metrics' ? 224 : 129);
   },
-  async tidy(have) {
+  async tidy(have, quiet) {   /* 18 Dec: quiet = background check only: counts what needs fixing, changes nothing */
     const since = Date.parse('2026-12-15T12:00:00Z');
     let K = {}; try { K = JSON.parse(localStorage.getItem('br_c2l_chk') || '{}') || {}; } catch (e) {}
     const F = have.filter(f => f.appProperties && f.appProperties.sid);
     const C = F.filter(f => /_ERG(?:_|\.)/.test(f.name || '') && Date.parse(f.createdTime || '') >= since && !K[f.id]);
     let i = 0;
     for (const f of C) {
-      toast('Checking Concept2 imports… ' + (++i) + '/' + C.length, 20000);
+      ++i; if (!quiet) toast('Checking Concept2 imports… ' + i + '/' + C.length, 20000);
       try {
         const x = await AnalyserDrive.fetchSession(f.id), c2 = !!(x && x.imported && /concept2/i.test(String(x.imported.from || '')));
         K[f.id] = c2 && x.startTime > 0 && x.duration > 0 ? [1, this._okStart(x) ? 1 : 0, x.startTime, x.endTime || x.startTime + x.duration * 1000, x.duration] : [0];
@@ -9147,6 +9147,7 @@ const C2L = {
     cs.forEach(f => { const w = win(f); if (own.some(o => ov(o, w)) || kept.some(k => ov(win(k), w))) del.push(f); else { kept.push(f); if (!K[f.id][1]) move.push(f); } });
     keepK();
     if (!del.length && !move.length) return 0;
+    if (quiet) return { del: del.length, move: move.length };
     if (!confirm('Concept2 Logbook imports:' + (del.length ? '\n' + del.length + ' cop' + (del.length === 1 ? 'y' : 'ies') + ' of sessions already in BoatRun' : '') + (move.length ? '\n' + move.length + ' starting late by their own length (the Logbook gives the finish time)' : '')
       + '\n\n' + [del.length ? 'Delete the copies' : '', move.length ? 'move the late ones to their real start' : ''].filter(Boolean).join(' and ') + '? Your own sessions stay.')) return 0;
     let nd = 0, nm = 0, fail = 0;
@@ -17352,9 +17353,12 @@ async function showErgTrends(host) {
   let n = 0;
   for (const w of q) {
     if (stop || !alive()) break;
+    if (okE(w.f) || TR_BUSY.has(w.f.id)) continue;   // 18 Dec: done meanwhile by the background scan
     $('_et_status').textContent = (ergs.length - q.length + n) + ' of ' + ergs.length + ' erg sessions analysed · analysing…';
+    TR_BUSY.add(w.f.id);
     try { const s = await AnalyserDrive.fetchSession(w.f.id); db[w.f.id] = trDigest(sessionToAnalyserFmt(s), w.f.size); }
-    catch (e) { if (driveAuthExpired(e)) break; db[w.f.id] = { ...(db[w.f.id] || {}), v: TREND_V, erg: 1, efail: 1, sz: w.f.size != null ? String(w.f.size) : null }; }
+    catch (e) { if (driveAuthExpired(e)) { TR_BUSY.delete(w.f.id); break; } db[w.f.id] = { ...(db[w.f.id] || {}), v: TREND_V, erg: 1, efail: 1, sz: w.f.size != null ? String(w.f.size) : null }; }
+    TR_BUSY.delete(w.f.id);
     n++; trSave(); trDrivePush(); if (n % 3 === 0) draw();
   }
   trSave(true); if (n) trDrivePush(true);
@@ -17660,8 +17664,20 @@ function trRsDraw(host, D, ui, o) {
     tip.style.left = Math.max(0, Math.min(W - tw, X + 12 + tw > W ? X - tw - 12 : X + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(H - tht, Y - tht - 10)) + 'px'; };
   cv.onpointermove = show; cv.onpointerdown = show; cv.onpointerleave = hide;
 }
+/* 18 Dec: a bar (not a pop-up) when the background check finds Concept2 imports to fix */
+function c2FixBar(r) {
+  if (document.getElementById('_c2fix_bar')) return;
+  const b = document.createElement('div'); b.id = '_c2fix_bar';
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px, env(safe-area-inset-bottom));z-index:9998;background:#fff;color:#111;border-left:5px solid #e67e22;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100% - 24px);font-size:13px;';
+  b.innerHTML = '<span style="flex:1;min-width:200px;"><b>Concept2 imports to fix:</b> ' + [r.del ? r.del + ' cop' + (r.del === 1 ? 'y' : 'ies') + ' of your sessions' : '', r.move ? r.move + ' starting late' : ''].filter(Boolean).join(', ') + '.</span>'
+    + '<button id="_c2fix_go" style="padding:8px 14px;border:none;border-radius:8px;background:#e67e22;color:#fff;font-weight:800;font-size:13px;">Fix</button><button id="_c2fix_no" style="padding:8px 12px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#111;font-weight:700;font-size:13px;">Later</button>';
+  document.body.appendChild(b);
+  b.querySelector('#_c2fix_no').onclick = () => b.remove();
+  b.querySelector('#_c2fix_go').onclick = async () => { b.remove();
+    try { AnalyserDrive._invalidateFolder(); const have = await AnalyserDrive._listFolder(); const n = await C2L.tidy(have); if (n) { AnalyserDrive._invalidateFolder(); try { showStartup(); } catch (e) {} } } catch (e) { if (!driveAuthExpired(e)) toast('Concept2 fix failed: ' + e.message, 6000); } };
+}
 /* 18 Dec: BACKGROUND TRENDS SCAN. A little after the Analyser opens (signed in, Pro), every
-   on-water session not yet analysed for the rate-speed curve is analysed quietly, newest
+   session not yet analysed (on-water rate-speed curve, erg power curve) is analysed quietly, newest
    first, one at a time with a pause, and saved to the trends file on Drive. Trends then opens
    ready. It runs only while the Analyser is open and picks up where it stopped next time.
    TR_BUSY: sessions being analysed, so Trends and this never fetch the same one. */
@@ -17676,8 +17692,13 @@ async function trBgScan() {
     await trDrivePull();
     let files = AnalyserDrive.cachedList('RowSess_'); if (!files) files = await AnalyserDrive.list();
     const db = trDB(), ts = n => { const m = String(n).match(/RowSess_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : 0; };
-    const need = f => { const d = db[f.id]; return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };
-    const Q = (files || []).filter(f => !/_ERG(?:_|\.)/.test(f.name || '') && need(f)).sort((a, b) => ts(b.name) - ts(a.name));
+    /* 18 Dec: Concept2 imports first (a quick check of the new erg files; a bar offers the fix) */
+    try { const r = await C2L.tidy(await AnalyserDrive._listFolder(), true); if (r && (r.del || r.move)) c2FixBar(r); } catch (e) {}
+    const isE = f => /_ERG(?:_|\.)/.test(f.name || '');
+    const need = f => { const d = db[f.id];
+      if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power curve too
+      return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };
+    const Q = (files || []).filter(need).sort((a, b) => ts(b.name) - ts(a.name));
     let n = 0;
     for (const f of Q) {
       await new Promise(r => setTimeout(r, 1200));
@@ -17685,7 +17706,7 @@ async function trBgScan() {
       if (!need(f) || TR_BUSY.has(f.id)) continue;
       TR_BUSY.add(f.id);
       try { const s = await AnalyserDrive.fetchSession(f.id); db[f.id] = trDigest(sessionToAnalyserFmt(s), f.size); }
-      catch (e) { if (driveAuthExpired(e)) { TR_BUSY.delete(f.id); break; } db[f.id] = { v: TREND_V, sz: f.size != null ? String(f.size) : null, t: ts(f.name), b: {}, c: {}, fail: 1 }; }
+      catch (e) { if (driveAuthExpired(e)) { TR_BUSY.delete(f.id); break; } db[f.id] = isE(f) ? { ...(db[f.id] || {}), v: TREND_V, erg: 1, efail: 1, sz: f.size != null ? String(f.size) : null } : { v: TREND_V, sz: f.size != null ? String(f.size) : null, t: ts(f.name), b: {}, c: {}, fail: 1 }; }
       TR_BUSY.delete(f.id);
       trSave(); n++;
       if (n % 10 === 0) trDrivePush();
