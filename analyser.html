@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_137">
+<meta name="br-build" content="Analyser_261218_138">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14589,6 +14589,7 @@ async function syncWithPhone(){
   }
 }
 async function showStartup(){
+  if(AnalyserDrive.isSignedIn())trBgSoon(20000);   // 18 Dec: trends analysed in the background
   document.getElementById('openbtn').style.display='none';
   document.getElementById('summarybtn').style.display='none';
   const el=document.getElementById('startup');
@@ -17593,8 +17594,7 @@ function trModeWire(ov, host) {
 /* 18 Dec: RATE-SPEED CURVE for one boat type. D: [{t, rs:{band:[m/s, strokes, DPS]}, id, f}],
    every analysed session of the boat. At each 2-spm band: the sessions' speeds, the fastest and
    slowest session dropped once there are 5+, averaged; shown with 3+ sessions and 60+ strokes.
-   Shaded: the middle half of sessions. Grey: all-time. Dotted: last season. Tap a session to
-   add its own line. */
+   Shaded: the middle half of sessions. Grey: all-time. Dotted: last season. */
 function trRsDraw(host, D, ui, o) {
   if (!host) return;
   const rg = trPerRange(ui.p), inR = t => t >= rg[0] && t < rg[1];
@@ -17606,7 +17606,7 @@ function trRsDraw(host, D, ui, o) {
   const P = D.filter(d => inR(d.t)), cur = agg(P), allC = ui.p !== 'All' ? agg(D) : [];
   const sm = /^S(\d{4})$/.exec(ui.p || ''), py = sm ? +sm[1] - 1 : trSeasonOf(Date.now()) - 1, pr = trPerRange('S' + py);
   const prevC = agg(D.filter(d => d.t >= pr[0] && d.t < pr[1])), prevL = 'Season ' + trSeasonLbl(py);
-  const sel = ui.rss ? D.find(d => d.id === ui.rss) : null;
+  const sel = null;   // 18 Dec: no session list here any more
   const selC = sel ? Object.keys(sel.rs).map(b => ({ b: +b, v: sel.rs[b][0], dps: sel.rs[b][2], nk: sel.rs[b][1] })).sort((a, b) => a.b - b.b) : [];
   const pc = v => 500 / v, dS = t => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' }), esc = _secEsc;
   const vs = (a, b) => { if (!a || !b) return '<td style="text-align:right;padding:5px 6px;">\u2014</td>'; const d = pc(a.v) - pc(b.v), c = Math.abs(d) < 0.3 ? 'var(--text)' : d < 0 ? '#27ae60' : '#e74c3c'; return '<td style="text-align:right;padding:5px 6px;font-weight:700;color:' + c + ';">' + (Math.abs(d) < 0.05 ? '0.0' : (d < 0 ? '\u2212' : '+') + Math.abs(d).toFixed(1)) + ' s</td>'; };
@@ -17621,17 +17621,7 @@ function trRsDraw(host, D, ui, o) {
     h += '<tr><td style="' + td + 'text-align:left;font-weight:700;">' + c.b + ' spm</td><td style="' + td + 'font-weight:800;">' + fmtPaceU(pc(c.v), false, true) + '</td><td style="' + td + '">' + (c.dps ? fmtDPSU(c.dps) + ' ' + dpsULabelU() : '\u2014') + '</td><td style="' + td + '">' + c.ns + '</td><td style="' + td + '">' + c.nk.toLocaleString() + '</td>'
       + (allC.length ? vs(c, find(allC, c.b)).replace('padding:5px 6px;', td) : '') + (prevC.length ? vs(c, find(prevC, c.b)).replace('padding:5px 6px;', td) : '') + '</tr>'; });
   h += '</table></div><div style="font-size:11px;margin-top:4px;">vs columns: seconds per 500 m at the same rate. Green = faster now.</div>';
-  /* the sessions in this period, newest first: tap to put a session's own line on the chart */
-  const SL = P.slice().sort((a, b) => b.t - a.t);
-  h += '<div style="font-size:13px;font-weight:800;margin:16px 0 4px;">Sessions in this period</div><div style="font-size:12px;margin-bottom:6px;">Tap a session to put its own line on the chart. Tap the date to open it.</div>';
-  SL.forEach(d => { const B = Object.keys(d.rs).map(Number).sort((a, b) => a - b), nk = B.reduce((a, b) => a + d.rs[b][1], 0), on = sel === d;
-    h += '<div data-rss="' + esc(d.id) + '" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 8px;border-top:1px solid var(--border);cursor:pointer;font-size:13px;' + (on ? 'background:var(--s2);border-left:6px solid #e67e22;' : 'border-left:6px solid transparent;') + '">'
-      + '<a data-rso="' + esc(d.id) + '" style="width:78px;font-weight:700;text-decoration:underline;cursor:pointer;">' + dS(d.t) + '</a>'
-      + '<span style="flex:1;min-width:140px;">' + (B.length ? 'Steady at ' + (B.length > 1 ? B[0] + '\u2013' + B[B.length - 1] : B[0]) + ' spm' : 'No steady stretch of 10+ strokes') + '</span><span style="font-weight:700;">' + (nk ? nk.toLocaleString() + ' strokes' : '') + '</span></div>'; });
   host.innerHTML = h;
-  host.querySelectorAll('[data-rss]').forEach(r => r.onclick = () => { ui.rss = ui.rss === r.dataset.rss ? null : r.dataset.rss; o.save && o.save(); trRsDraw(host, D, ui, o); });
-  host.querySelectorAll('[data-rso]').forEach(a => a.onclick = async ev => { ev.stopPropagation(); const d = D.find(x => x.id === a.dataset.rso); if (!d || o.sq) return;
-    toast('Loading session\u2026'); try { const session = await AnalyserDrive.fetchSession(d.id); applySessionUnits(session); document.getElementById('_trend_modal')?.querySelector('#_tr_close')?.click(); addSessionFromData(sessionToAnalyserFmt(session), String(d.f && d.f.name || '').replace('RowSess_', '').replace('.json', ''), true, d.id); } catch (err) { if (!driveAuthExpired(err)) toast('Load failed: ' + err.message); } });
   /* chart: rate across, pace up (faster higher) */
   const cv = host.querySelector('#_rs_cv'), wrap = cv.parentElement, dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
   if (!W) return;
@@ -17669,6 +17659,39 @@ function trRsDraw(host, D, ui, o) {
     tip.style.display = ''; const tw = tip.offsetWidth, tht = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(W - tw, X + 12 + tw > W ? X - tw - 12 : X + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(H - tht, Y - tht - 10)) + 'px'; };
   cv.onpointermove = show; cv.onpointerdown = show; cv.onpointerleave = hide;
+}
+/* 18 Dec: BACKGROUND TRENDS SCAN. A little after the Analyser opens (signed in, Pro), every
+   on-water session not yet analysed for the rate-speed curve is analysed quietly, newest
+   first, one at a time with a pause, and saved to the trends file on Drive. Trends then opens
+   ready. It runs only while the Analyser is open and picks up where it stopped next time.
+   TR_BUSY: sessions being analysed, so Trends and this never fetch the same one. */
+const TR_BUSY = new Set();
+let _trBgOn = false, _trBgT = null;
+function trBgSoon(ms) { clearTimeout(_trBgT); _trBgT = setTimeout(() => { trBgScan().catch(() => {}); }, ms || 20000); }
+async function trBgScan() {
+  if (_trBgOn || !AnalyserDrive.isSignedIn()) return;
+  try { if (!isPro()) return; } catch (e) { return; }
+  _trBgOn = true;
+  try {
+    await trDrivePull();
+    let files = AnalyserDrive.cachedList('RowSess_'); if (!files) files = await AnalyserDrive.list();
+    const db = trDB(), ts = n => { const m = String(n).match(/RowSess_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : 0; };
+    const need = f => { const d = db[f.id]; return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };
+    const Q = (files || []).filter(f => !/_ERG(?:_|\.)/.test(f.name || '') && need(f)).sort((a, b) => ts(b.name) - ts(a.name));
+    let n = 0;
+    for (const f of Q) {
+      await new Promise(r => setTimeout(r, 1200));
+      if (!AnalyserDrive.isSignedIn()) break;
+      if (!need(f) || TR_BUSY.has(f.id)) continue;
+      TR_BUSY.add(f.id);
+      try { const s = await AnalyserDrive.fetchSession(f.id); db[f.id] = trDigest(sessionToAnalyserFmt(s), f.size); }
+      catch (e) { if (driveAuthExpired(e)) { TR_BUSY.delete(f.id); break; } db[f.id] = { v: TREND_V, sz: f.size != null ? String(f.size) : null, t: ts(f.name), b: {}, c: {}, fail: 1 }; }
+      TR_BUSY.delete(f.id);
+      trSave(); n++;
+      if (n % 10 === 0) trDrivePush();
+    }
+    if (n) { trSave(true); trDrivePush(true); }
+  } catch (e) {} finally { _trBgOn = false; }
 }
 async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad code - trends per athlete from the squad's sessions
   if (!isPro()) {
@@ -17762,8 +17785,9 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };   /* 18 Dec: older digests have no rate-speed curve: analysed again */
   const inView = () => water.filter(w => w.g === ui.g && inR(w.ts));
   /* 18 Dec: the rate-speed curve compares with all-time, so it analyses every session of the boat */
-  const scope = () => ui.v === 'rs' ? water.filter(w => w.g === ui.g) : inView();
-  const queue = () => scope().filter(w => !ok(w.f)).sort((a, b) => b.ts - a.ts);
+  /* 18 Dec: ... and every other boat too (this boat first), so each boat's curve is ready when picked */
+  const scope = () => ui.v === 'rs' ? water : inView();
+  const queue = () => scope().filter(w => !ok(w.f) && !TR_BUSY.has(w.f.id)).sort((a, b) => ((b.g === ui.g) - (a.g === ui.g)) || b.ts - a.ts);
   const digs = () => inView().map(w => ({ w, d: db[w.f.id] })).filter(x => x.d && x.d.v === TREND_V && !x.d.erg);
 
   function renderBoats() {
@@ -17779,7 +17803,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   function status() {
     if (!alive()) return;
     const v = scope(), done = v.filter(w => ok(w.f)).length, q = v.length - done;
-    $('_tr_status').textContent = done + ' of ' + v.length + ' ' + gLabel(ui.g) + ' session' + (v.length === 1 ? '' : 's') + ' analysed' + (scanning ? ' · analysing…' : '');
+    $('_tr_status').textContent = done + ' of ' + v.length + ' ' + (ui.v === 'rs' ? 'on-water' : gLabel(ui.g)) + ' session' + (v.length === 1 ? '' : 's') + ' analysed' + (scanning ? ' · analysing…' : '');
     const sb = $('_tr_scan');
     if (scanning) { sb.style.display = ''; sb.textContent = 'Stop'; sb.onclick = () => { stop = true; }; }
     else if (q > 0) { sb.style.display = ''; sb.textContent = 'Analyse ' + q + ' more'; sb.onclick = () => scan(); }
@@ -17794,6 +17818,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
       if (!q.length) break;
       const w = q[0];
       status();
+      TR_BUSY.add(w.f.id);
       try {
         let s;
         if (sq) { const r = await fetch(sqProxy(sq, 'coach_sessions/' + w.f.id)); if (!r.ok) throw new Error('HTTP ' + r.status); s = await r.json(); if (!s) throw new Error('not found'); }
@@ -17803,6 +17828,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
         if (driveAuthExpired(e)) { stop = true; break; }
         db[w.f.id] = { v: TREND_V, sz: w.f.size != null ? String(w.f.size) : null, t: w.ts, b: {}, c: {}, fail: 1 };
       }
+      TR_BUSY.delete(w.f.id);
       save(); nNew++;
       if (!sq) trDrivePush();
       if (++since >= 3) { since = 0; draw(); }
