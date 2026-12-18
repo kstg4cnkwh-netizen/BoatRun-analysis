@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_133">
+<meta name="br-build" content="Analyser_261218_134">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17432,7 +17432,7 @@ function ergPdDraw(host, all, rg, ui) {
   const PDC = ['#e67e22', '#8e44ad', '#16a085', '#2980b9', '#d4ac0d', '#e84393', '#00897b', '#6c5ce7', '#a0522d', '#c2185b', '#3949ab', '#7cb342'];
   const runs = [], own = new Map(); {C0.forEach((p, i) => { const r = runs[runs.length - 1]; if (r && r.e === p[2]) { r.i1 = i; r.b = p[0]; } else runs.push({ e: p[2], i0: i, i1: i, a: p[0], b: p[0] }); }); }
   runs.forEach(r => { if (!own.has(r.e)) own.set(r.e, { col: PDC[own.size % PDC.length], R: [] }); own.get(r.e).R.push(r); });
-  const SL = [...own.keys()].sort((a, b) => b.t - a.t);
+  const SL = [...own.keys()].sort((a, b) => own.get(a).R[0].a - own.get(b).R[0].a);   /* 18 Dec: shortest time first, like the best list */
   let sl = '<div style="font-size:13px;font-weight:800;margin:16px 0 4px;">Sessions that make this curve</div><div style="font-size:12px;margin-bottom:6px;">Each colour is where on the curve that session is your best in this period. Tap a session to put its whole curve on the chart. <b>Leave out</b> a session that wasn\u2019t one continuous piece (intervals logged as one) so it doesn\u2019t count.</div>';
   const tS = t => t < 60 ? t + ' s' : fmtTime(t);
   SL.forEach(e => { const o = own.get(e), on = sel === e, K = ERG_PD_T.filter(D => best[D] && best[D].e === e);
