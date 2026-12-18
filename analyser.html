@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_139">
+<meta name="br-build" content="Analyser_261218_140">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17164,7 +17164,77 @@ function ergDigest(conv) {
   const watts = avgW || (pace > 0 ? 2.8 / Math.pow(pace / 500, 3) : null);
   return { ev: ERG_TV, kind, lab, t: Date.parse(sum.start_time) || 0, dur: Math.round(wt), dist: Math.round(wd), p: pace ? +pace.toFixed(1) : null, w: watts ? Math.round(watts) : null,
     r: mean(R) ? +mean(R).toFixed(1) : (+sum.avg_rate_spm || null), hr: avgHr ? Math.round(avgHr) : null, df: E.dragFactor != null ? +E.dragFactor : null,
-    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, ...ergPowerDur(st) };
+    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, rs: ergRateDigest(st), ...ergPowerDur(st) };
+}
+/* 18 Dec: ERG RATE CURVE, per session. Steady strokes only, as on the water: a stretch is 10+
+   strokes in a row holding the rate within 1 spm of its average, ended by a rest stroke, a gap
+   of 8 s or a stroke outside 14-46 spm; its first 3 strokes are dropped. Per band centred on an
+   even rate (24 = 23-25): watts and work per stroke (J = W x 60 / rate) with the top and bottom
+   20% of strokes trimmed, and the stroke count. {rate: [W, strokes, J]}, 7+ strokes. */
+function ergRateDigest(st) {
+  const acc = {}; let cur = [], sr = 0, pt = null;
+  const end = () => { if (cur.length >= 10) { const b = Math.round(sr / cur.length / 2) * 2, a = acc[b] || (acc[b] = { w: [], j: [] }); cur.slice(3).forEach(q => { a.w.push(q.w); a.j.push(q.w * 60 / q.r); }); } cur = []; sr = 0; };
+  (st || []).forEach(s => { const t = +s.elapsed, w = +s.watts, r = +s.rate, ok = isFinite(t) && w > 20 && w < 2000 && r >= 14 && r < 46 && !s.rest;
+    if (!ok) { end(); if (isFinite(t)) pt = t; return; }
+    if (cur.length && (t - pt > 8 || Math.abs(r - sr / cur.length) > 1)) end();
+    cur.push({ w, r }); sr += r; pt = t; });
+  end();
+  const tm = A => { A = A.slice().sort((x, y) => x - y); const k = A.length >= 5 ? Math.floor(A.length * 0.2) : 0, t = A.slice(k, A.length - k); return t.reduce((x, y) => x + y, 0) / t.length; };
+  const o = {}; Object.keys(acc).forEach(b => { const a = acc[b]; if (a.w.length >= 7) o[b] = [Math.round(tm(a.w)), a.w.length, Math.round(tm(a.j))]; });
+  return o;
+}
+/* 18 Dec: the erg rate curve for a set of digests. At each rate: the sessions with 3+ and 60+
+   strokes there; only the top half of them (by watts) count, so warm-ups, cool-downs and light
+   paddling don't pull it down; their average watts and work per stroke. */
+function ergRsAgg(E) {
+  const by = {}; E.forEach(e => Object.keys(e.rs || {}).forEach(b => { const x = e.rs[b]; if (x && x[0] > 0) (by[b] = by[b] || []).push(x); }));
+  return Object.keys(by).map(b => { const A = by[b], nk = A.reduce((a, x) => a + x[1], 0); if (A.length < 3 || nk < 60) return null;
+    const S = A.slice().sort((p, q) => q[0] - p[0]).slice(0, Math.ceil(A.length / 2)), av = i => S.reduce((a, x) => a + x[i], 0) / S.length;
+    return { b: +b, w: av(0), j: av(2), ns: A.length, nu: S.length, nk }; }).filter(Boolean).sort((a, b) => a.b - b.b);
+}
+function ergRsDraw(host, all, rg, ui) {
+  const E = all.filter(e => e && e.rs && e.t && !ergExcl(e.t)), inR = t => t >= rg[0] && t < rg[1];
+  const cur = ergRsAgg(E.filter(e => inR(e.t))), allC = ui.p !== 'All' ? ergRsAgg(E) : [];
+  const sm = /^S(\d{4})$/.exec(ui.p || ''), py = sm ? +sm[1] - 1 : trSeasonOf(Date.now()) - 1, pr = trPerRange('S' + py), prevC = ergRsAgg(E.filter(e => e.t >= pr[0] && e.t < pr[1])), prevL = 'Season ' + trSeasonLbl(py);
+  const find = (C, b) => C.find(q => q.b === b) || null;
+  let h = '<div style="font-size:12px;line-height:1.5;margin:2px 0 8px;">Your watts and <b>work per stroke</b> (joules: how much each stroke delivers, the erg\u2019s distance per stroke) at each stroke rate (24 spm = 23 to 25). <b>Steady rowing only:</b> 10+ strokes in a row holding the rate within 1 spm, the first 3 dropped, ended by a rest. Each session\u2019s top and bottom 20% of strokes are trimmed. At each rate only the <b>top half</b> of your sessions count, so warm-ups and light paddling don\u2019t pull it down. A rate shows with at least 3 sessions and 60 strokes.</div>';
+  if (!cur.length) { host.innerHTML = h + '<div style="padding:24px 4px;font-size:13px;">Not enough steady rowing at any rate yet in this period (needs 3 sessions and 60 strokes at a rate). Sessions are analysed in the background.</div>'; return; }
+  h += '<div style="position:relative;height:300px;"><canvas id="_ers_cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;"></canvas><div id="_ers_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:2;"></div></div>'
+    + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#c0392b;">\u25CF\u2014</b> Watts this period</span>' + (allC.length ? '<span><b style="color:#8e8e93;">\u2014\u2014</b> All-time</span>' : '') + (prevC.length ? '<span><b style="color:#6c3483;">\u00B7\u00B7\u00B7\u00B7</b> ' + prevL + '</span>' : '') + '</div>';
+  const th = 'padding:5px 6px;text-align:right;font-size:11px;font-weight:700;border-bottom:2px solid var(--border);', td = 'padding:5px 6px;text-align:right;border-bottom:1px solid var(--border);';
+  const vs = (a, b) => { if (!a || !b) return '<td style="' + td + '">\u2014</td>'; const d = Math.round(a.j - b.j), c = !d ? 'var(--text)' : d > 0 ? '#27ae60' : '#e74c3c'; return '<td style="' + td + 'font-weight:700;color:' + c + ';">' + (d > 0 ? '+' : d < 0 ? '\u2212' : '') + Math.abs(d) + ' J</td>'; };
+  h += '<div style="overflow-x:auto;margin-top:12px;"><table style="width:100%;min-width:560px;border-collapse:collapse;font-size:13px;"><tr><th style="' + th + 'text-align:left;">Rate (\u00B11)</th><th style="' + th + '">Watts</th><th style="' + th + '">Pace /500m</th><th style="' + th + '">Work / stroke</th><th style="' + th + '">Sessions</th><th style="' + th + '">Strokes</th>' + (allC.length ? '<th style="' + th + '">vs all-time</th>' : '') + (prevC.length ? '<th style="' + th + '">vs ' + prevL.toLowerCase() + '</th>' : '') + '</tr>';
+  cur.forEach(c => { h += '<tr><td style="' + td + 'text-align:left;font-weight:700;">' + c.b + ' spm</td><td style="' + td + 'font-weight:800;">' + Math.round(c.w) + ' W</td><td style="' + td + '">' + fmtPace1(ergW2Pace(c.w)) + '</td><td style="' + td + 'font-weight:800;">' + Math.round(c.j) + ' J</td><td style="' + td + '">' + c.nu + ' of ' + c.ns + '</td><td style="' + td + '">' + c.nk.toLocaleString() + '</td>' + (allC.length ? vs(c, find(allC, c.b)) : '') + (prevC.length ? vs(c, find(prevC, c.b)) : '') + '</tr>'; });
+  h += '</table></div><div style="font-size:11px;margin-top:4px;">Sessions: the top half that count, of all with that rate. vs columns: work per stroke at the same rate. Green = more per stroke now.</div>';
+  host.innerHTML = h;
+  const cv = host.querySelector('#_ers_cv'), wrap = cv.parentElement, dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cs = getComputedStyle(document.body), txc = cs.getPropertyValue('--text') || '#222', bd = cs.getPropertyValue('--border') || '#ccc';
+  const L = 50, Rr = 16, T = 14, B = 30, pw = W - L - Rr, ph = H - T - B, lines = [cur, allC, prevC], bs = [].concat(...lines.map(C => C.map(q => q.b)));
+  const bA = Math.min(...bs), bZ = Math.max(...bs), b0 = bA - 1, b1 = bZ + 1, ws = [].concat(...lines.map(C => C.map(q => q.w)));
+  let v0 = Math.min(...ws), v1 = Math.max(...ws); const pad = (v1 - v0) * 0.12 || 20; v0 = Math.max(0, v0 - pad); v1 += pad;
+  const vStep = [10, 20, 25, 50, 100, 200].find(q => (v1 - v0) / q <= 6) || 500; v0 = Math.floor(v0 / vStep) * vStep; v1 = Math.ceil(v1 / vStep) * vStep;
+  const sx = r => L + (r - b0) / Math.max(1, b1 - b0) * pw, sy = v => T + ph - (v - v0) / (v1 - v0) * ph;
+  x.font = '11px -apple-system,sans-serif'; x.fillStyle = txc; x.strokeStyle = bd; x.lineWidth = 1; x.textAlign = 'right'; x.textBaseline = 'middle';
+  for (let v = v0; v <= v1 + 0.01; v += vStep) { const y = sy(v); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(Math.round(v) + ' W', L - 6, y); }
+  x.textAlign = 'center'; x.textBaseline = 'top';
+  for (let r = bA; r <= bZ; r += 2) { const X = sx(r); x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke(); x.fillText(r + (r === bZ ? ' spm' : ''), X, T + ph + 7); }
+  const ln = (C, col, lw, dash, dots) => { if (!C.length) return; x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); C.forEach((q, i) => i ? x.lineTo(sx(q.b), sy(q.w)) : x.moveTo(sx(q.b), sy(q.w))); x.stroke(); x.setLineDash([]); if (dots) { x.fillStyle = col; C.forEach(q => { x.beginPath(); x.arc(sx(q.b), sy(q.w), dots, 0, Math.PI * 2); x.fill(); }); } };
+  ln(allC, '#8e8e93', 2, [], 0); ln(prevC, '#6c3483', 2, [2, 4], 0); ln(cur, '#c0392b', 2.5, [], 4);
+  if (pw / Math.max(1, cur.length) > 46) { x.font = 'bold 11px -apple-system,sans-serif'; x.fillStyle = '#c0392b'; x.textAlign = 'center'; x.textBaseline = 'bottom'; cur.forEach(q => x.fillText(Math.round(q.w) + ' W \u00B7 ' + Math.round(q.j) + ' J', sx(q.b), sy(q.w) - 7)); }
+  const tip = host.querySelector('#_ers_tip'), snap = x.getImageData(0, 0, cv.width, cv.height);
+  const hide = () => { tip.style.display = 'none'; x.putImageData(snap, 0, 0); };
+  const show = ev => { const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left; if (mx < L - 6 || mx > L + pw + 6) { hide(); return; }
+    let q = cur[0]; cur.forEach(c => { if (Math.abs(sx(c.b) - mx) < Math.abs(sx(q.b) - mx)) q = c; });
+    const X = sx(q.b), Y = sy(q.w); x.putImageData(snap, 0, 0); x.save(); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.strokeStyle = 'rgba(192,57,43,.45)'; x.lineWidth = 1; x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke();
+    x.fillStyle = '#fff'; x.strokeStyle = '#c0392b'; x.lineWidth = 2.5; x.beginPath(); x.arc(X, Y, 5, 0, Math.PI * 2); x.fill(); x.stroke(); x.restore();
+    const tdd = 'padding:1px 6px;text-align:right;', row = (lbl, col, c) => c ? '<tr><td style="padding:1px 6px 1px 0;font-weight:800;color:' + col + ';">' + lbl + '</td><td style="' + tdd + 'font-weight:800;">' + Math.round(c.w) + ' W</td><td style="' + tdd + '">' + fmtPace1(ergW2Pace(c.w)) + '</td><td style="' + tdd + 'font-weight:800;">' + Math.round(c.j) + ' J</td><td style="' + tdd + '">' + c.nu + ' of ' + c.ns + ' sessions</td></tr>' : '';
+    tip.innerHTML = '<b>' + q.b + ' spm</b> (' + (q.b - 1) + '\u2013' + (q.b + 1) + ')<table style="border-collapse:collapse;margin-top:3px;">' + row('This period', '#c0392b', q) + row('All-time', '#8e8e93', find(allC, q.b)) + row(prevL, '#6c3483', find(prevC, q.b)) + '</table>';
+    tip.style.display = ''; const tw = tip.offsetWidth, tht = tip.offsetHeight;
+    tip.style.left = Math.max(0, Math.min(W - tw, X + 12 + tw > W ? X - tw - 12 : X + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(H - tht, Y - tht - 10)) + 'px'; };
+  cv.onpointermove = show; cv.onpointerdown = show; cv.onpointerleave = hide;
 }
 /* 15 Dec: POWER CURVE. The best average watts the rower held for each length of
    time (10 s to 60 min) in one session, with the rate, drive length and distance
@@ -17279,7 +17349,7 @@ async function showErgTrends(host) {
   let ui = {}; try { ui = JSON.parse(localStorage.getItem('br_ergtr_ui') || '{}') || {}; } catch (e) {}
   if (!trPerOk(ui.p)) ui.p = '1Y';   // 15 Dec: seasons too
   if (!ERG_MET.some(m => m.k === ui.k)) ui.k = 'p';
-  if (ui.v !== 'grp') ui.v = 'pd';   // 15 Dec: Power curve first
+  if (ui.v !== 'rs') ui.v = 'pd';   // 15 Dec: Power curve first; 18 Dec: Similar sessions replaced by the rate curve
   const saveUI = () => { try { localStorage.setItem('br_ergtr_ui', JSON.stringify(ui)); } catch (e) {} };
   const rng = () => trPerRange(ui.p), inR = t => { const r = rng(); return t >= r[0] && t < r[1]; };
   const done = () => ergs.filter(x => okE(x.f) && db[x.f.id].e).map(x => db[x.f.id].e);
@@ -17304,12 +17374,13 @@ async function showErgTrends(host) {
   let pts = [];
   function draw() {
     if (!alive()) return; chips();
-    $('_et_view').innerHTML = [['pd', 'Power curve'], ['grp', 'Similar sessions']].map(v => '<button class="filt-chip' + (ui.v === v[0] ? ' on' : '') + '" data-v="' + v[0] + '" style="text-transform:none;font-weight:800;">' + v[1] + '</button>').join('');
+    $('_et_view').innerHTML = [['pd', 'Power curve'], ['rs', 'Rate curve']].map(v => '<button class="filt-chip' + (ui.v === v[0] ? ' on' : '') + '" data-v="' + v[0] + '" style="text-transform:none;font-weight:800;">' + v[1] + '</button>').join('');
     ov.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { ui.v = b.dataset.v; saveUI(); draw(); });
     const grp = ui.v === 'grp';
     ['_et_kinds', '_et_mets', '_et_bands'].forEach(id => { $(id).style.display = grp ? 'flex' : 'none'; });
     $('_et_grp').style.display = grp ? '' : 'none';
     $('_et_pd').style.display = grp ? 'none' : '';
+    if (ui.v === 'rs') { ergRsDraw($('_et_pd'), done(), rng(), ui); return; }   // 18 Dec
     if (!grp) { ergPdDraw($('_et_pd'), done().concat(c2PieceDigests()), rng(), ui); return; }
     const M = ERG_MET.find(m => m.k === ui.k), R = rows(), P = R.map(e => ({ e, v: M.f(e, ui.b) })).filter(x => x.v != null && isFinite(x.v));
     const K = kinds().find(x => x.k === ui.g);
@@ -17349,11 +17420,12 @@ async function showErgTrends(host) {
   window.addEventListener('resize', () => { if (alive()) draw(); });
   draw();
   /* analyse erg sessions not done yet, newest first */
-  const q = ergs.filter(x => !okE(x.f)).sort((a, b) => b.ts - a.ts);
+  const needE = f => !okE(f) || !(db[f.id].efail || (db[f.id].e && db[f.id].e.rs));   // 18 Dec: older digests have no rate curve
+  const q = ergs.filter(x => needE(x.f)).sort((a, b) => b.ts - a.ts);
   let n = 0;
   for (const w of q) {
     if (stop || !alive()) break;
-    if (okE(w.f) || TR_BUSY.has(w.f.id)) continue;   // 18 Dec: done meanwhile by the background scan
+    if (!needE(w.f) || TR_BUSY.has(w.f.id)) continue;   // 18 Dec: done meanwhile by the background scan
     $('_et_status').textContent = (ergs.length - q.length + n) + ' of ' + ergs.length + ' erg sessions analysed · analysing…';
     TR_BUSY.add(w.f.id);
     try { const s = await AnalyserDrive.fetchSession(w.f.id); db[w.f.id] = trDigest(sessionToAnalyserFmt(s), w.f.size); }
@@ -17696,7 +17768,7 @@ async function trBgScan() {
     try { const r = await C2L.tidy(await AnalyserDrive._listFolder(), true); if (r && (r.del || r.move)) c2FixBar(r); } catch (e) {}
     const isE = f => /_ERG(?:_|\.)/.test(f.name || '');
     const need = f => { const d = db[f.id];
-      if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power curve too
+      if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && d.e.rs && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power and rate curves too
       return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };
     const Q = (files || []).filter(need).sort((a, b) => ts(b.name) - ts(a.name));
     let n = 0;
