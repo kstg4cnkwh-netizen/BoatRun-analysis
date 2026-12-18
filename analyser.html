@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_141">
+<meta name="br-build" content="Analyser_261218_142">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17636,7 +17636,7 @@ function ergPdDraw(host, all, rg, ui) {
   if (tMax > TK[TK.length - 1] * 1.25) { x.textAlign = 'right'; x.fillText(fmtTime(tMax), L + pw, T + ph + 7); }
   x.save(); x.beginPath(); x.rect(L, T - 4, pw, ph + 8); x.clip();
   /* 16 Dec: each session's stretch of the curve, filled in its colour down to the axis */
-  runs.forEach(r => { const o = own.get(r.e), pts = bestC.slice(r.i0, Math.min(bestC.length, r.i1 + 2)); if (!pts.length) return; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); x.lineTo(sx(pts[pts.length - 1][0]), T + ph); x.lineTo(sx(pts[0][0]), T + ph); x.closePath(); x.globalAlpha = 0.3; x.fillStyle = o.col; x.fill(); x.globalAlpha = 1; });
+  if (!ui.compact) runs.forEach(r => { const o = own.get(r.e), pts = bestC.slice(r.i0, Math.min(bestC.length, r.i1 + 2)); if (!pts.length) return; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); x.lineTo(sx(pts[pts.length - 1][0]), T + ph); x.lineTo(sx(pts[0][0]), T + ph); x.closePath(); x.globalAlpha = 0.3; x.fillStyle = o.col; x.fill(); x.globalAlpha = 1; });
   /* 16 Dec: Paul's law (dashed) and your best fit (green), drawn at every step so they curve as they should */
   const fitW = D => Math.exp(fit.f(Math.log(D))), fT = ERG_PC_T.filter(D => D < tMax).concat([tMax]);
   if (fit) { const ln = (f, col, dash, lw, t0) => { x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); let i = 0; fT.forEach(D => { if (t0 && D < t0) return; const y = sy(f(D)); i++ ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); };
@@ -17645,6 +17645,8 @@ function ergPdDraw(host, all, rg, ui) {
   const path = C => { x.beginPath(); C.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); };
   /* a tapped session: its curve, with the area under it shaded out to its full length */
   if (prevC.length) { path(prevC.filter(p => p[0] <= tMax)); x.strokeStyle = '#8e8e93'; x.lineWidth = 1.5; x.stroke(); }
+  /* 18 Dec: in a session's own power curve, its curve shaded blue down to the axis (no session colours) */
+  if (selC.length && ui.compact) { path(selC); x.lineTo(sx(selC[selC.length - 1][0]), T + ph); x.lineTo(sx(selC[0][0]), T + ph); x.closePath(); x.globalAlpha = 0.18; x.fillStyle = '#1E88E5'; x.fill(); x.globalAlpha = 1; }
   if (selC.length) { path(selC); x.strokeStyle = '#1E88E5'; x.lineWidth = 2; x.stroke(); }
   if (bestC.length) { path(bestC); x.strokeStyle = '#c0392b'; x.lineWidth = 2.5; x.stroke(); }
   x.fillStyle = '#c0392b'; Ds.forEach(D => { x.beginPath(); x.arc(sx(D), sy(best[D].v[0]), 3.5, 0, Math.PI * 2); x.fill(); });
