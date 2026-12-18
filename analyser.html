@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_135">
+<meta name="br-build" content="Analyser_261218_136">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17351,6 +17351,24 @@ function ergPeaksFit(S, fb) {
   if (!Q || Q.length < 3) return { env, L: null };
   let L = lf(Q);
   { const up = Q.filter(q => q[1] >= L.my + L.k * (q[0] - L.mx) - 1e-9); if (up.length >= 3 && up.length < Q.length) { const U = lf(up); if (U.k < 0) L = U; } }
+  /* 18 Dec: a straight line (in log watts vs log time) can't follow a curve that drops fast
+     early and flattens later: the 1 min and 1 h peaks sat above it. The line drawn is now a
+     curve (log W = a + b.x + c.x\u00B2), fitted the same way: to the step ends, then again to the
+     ones on or above it, so it runs along the peaks. It must keep falling over your times, else
+     the straight line is used. L.k (the straight slope) still gives the drop per doubling. */
+  L.f = x => L.my + L.k * (x - L.mx);
+  const qf = Q => { const n = Q.length, mx = Q.reduce((a, q) => a + q[0], 0) / n, S = [0, 0, 0, 0, 0], T = [0, 0, 0];
+    Q.forEach(([x, y]) => { const u = x - mx; for (let i = 0; i < 5; i++) S[i] += u ** i; for (let i = 0; i < 3; i++) T[i] += y * u ** i; });
+    const A = [[S[0], S[1], S[2]], [S[1], S[2], S[3]], [S[2], S[3], S[4]]], det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const D = det(A); if (!(Math.abs(D) > 1e-9)) return null;
+    const c = [0, 1, 2].map(j => det(A.map((r, i) => r.map((v, k) => k === j ? T[i] : v))) / D);
+    return { f: x => c[0] + c[1] * (x - mx) + c[2] * (x - mx) ** 2, d: x => c[1] + 2 * c[2] * (x - mx) }; };
+  if (Q.length >= 4) {
+    let C = qf(Q);
+    for (let it = 0; C && it < 2; it++) { const up = Q.filter(q => q[1] >= C.f(q[0]) - 1e-9); if (up.length >= 4 && up.length < Q.length) C = qf(up) || C; else break; }
+    const x0 = Math.log(60), x1 = Math.max(...Q.map(q => q[0]));
+    if (C && C.d(x0) < 0 && C.d(x1) < 0) L.f = C.f;
+  }
   return { env, L };
 }
 /* 16 Dec: sessions left out of the power curve (an interval session logged as one steady
@@ -17392,7 +17410,7 @@ function ergPdDraw(host, all, rg, ui) {
     /* Paul's law is drawn from your 2k on the PB curve (the piece it is meant to predict from), else your longest piece */
     let a2 = env.find(q => q[0] * 500 / ergW2Pace(q[1]) >= 1990) || env[env.length - 1] || [Math.exp(L.mx), Math.exp(L.my)];
     const kr = ergPaulK(a2[1]), ra = Math.log(a2[0]), rw = Math.log(a2[1]);
-    fit = { k: L.k, kr, mx: L.mx, my: L.my, a2, ref: D => Math.exp(rw + kr * (Math.log(D) - ra)) };
+    fit = { k: L.k, kr, mx: L.mx, my: L.my, f: L.f, a2, ref: D => Math.exp(rw + kr * (Math.log(D) - ra)) };
   }
   /* 16 Dec: with a period picked, your all-time peaks line (dotted), to compare with this season's */
   const pFit = (fit && ui.p !== 'All') ? ergPeaksFit(E).L : null;   // any period but All
@@ -17484,10 +17502,10 @@ function ergPdDraw(host, all, rg, ui) {
   /* 16 Dec: each session's stretch of the curve, filled in its colour down to the axis */
   runs.forEach(r => { const o = own.get(r.e), pts = bestC.slice(r.i0, Math.min(bestC.length, r.i1 + 2)); if (!pts.length) return; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); x.lineTo(sx(pts[pts.length - 1][0]), T + ph); x.lineTo(sx(pts[0][0]), T + ph); x.closePath(); x.globalAlpha = 0.3; x.fillStyle = o.col; x.fill(); x.globalAlpha = 1; });
   /* 16 Dec: Paul's law (dashed) and your best fit (green), drawn at every step so they curve as they should */
-  const fitW = D => Math.exp(fit.my + fit.k * (Math.log(D) - fit.mx)), fT = ERG_PC_T.filter(D => D < tMax).concat([tMax]);
+  const fitW = D => Math.exp(fit.f(Math.log(D))), fT = ERG_PC_T.filter(D => D < tMax).concat([tMax]);
   if (fit) { const ln = (f, col, dash, lw, t0) => { x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); let i = 0; fT.forEach(D => { if (t0 && D < t0) return; const y = sy(f(D)); i++ ? x.lineTo(sx(D), y) : x.moveTo(sx(D), y); }); x.stroke(); x.setLineDash([]); };
     /* 16 Dec: the peaks lines only from 1 min, the part they are fitted to */
-    ln(fit.ref, txc, [6, 5], 1.5); if (pFit) ln(D => Math.exp(pFit.my + pFit.k * (Math.log(D) - pFit.mx)), '#27ae60', [2, 4], 2, 60);   /* 18 Dec: green like the peaks line */ ln(fitW, '#27ae60', [], 2, 60); }
+    ln(fit.ref, txc, [6, 5], 1.5); if (pFit) ln(D => Math.exp(pFit.f(Math.log(D))), '#27ae60', [2, 4], 2, 60);   /* 18 Dec: green like the peaks line */ ln(fitW, '#27ae60', [], 2, 60); }
   const path = C => { x.beginPath(); C.forEach((p, i) => i ? x.lineTo(sx(p[0]), sy(p[1])) : x.moveTo(sx(p[0]), sy(p[1]))); };
   /* a tapped session: its curve, with the area under it shaded out to its full length */
   if (prevC.length) { path(prevC.filter(p => p[0] <= tMax)); x.strokeStyle = '#8e8e93'; x.lineWidth = 1.5; x.stroke(); }
@@ -17524,7 +17542,7 @@ function ergPdDraw(host, all, rg, ui) {
     const X = sx(q[0]), Y = sy(q[1]), e = q[2];
     /* 16 Dec: the all-time PB at this time (any period but All) */
     let a = null; if (prevC.length) { a = prevC[0]; prevC.forEach(p => { if (Math.abs(Math.log(p[0] / q[0])) < Math.abs(Math.log(a[0] / q[0]))) a = p; }); }
-    const pW = pFit ? D => Math.exp(pFit.my + pFit.k * (Math.log(D) - pFit.mx)) : null;
+    const pW = pFit ? D => Math.exp(pFit.f(Math.log(D))) : null;
     x.putImageData(snap, 0, 0); x.save(); x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.strokeStyle = 'rgba(192,57,43,.5)'; x.lineWidth = 1; x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke();
     if (a) { x.fillStyle = '#8e8e93'; x.beginPath(); x.arc(X, sy(a[1]), 4, 0, Math.PI * 2); x.fill(); }
