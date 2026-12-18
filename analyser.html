@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_134">
+<meta name="br-build" content="Analyser_261218_135">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,7 +28,7 @@
 (function(){try{
   var q=new URLSearchParams(location.search),o=q.get('open');
   if(!o||!/^\d{10,14}$/.test(o))return;
-  sessionStorage.setItem('_ad_open',JSON.stringify({t:+o,m:q.get('mode')==='erg'?'erg':'water',ts:Date.now()}));
+  sessionStorage.setItem('_ad_open',JSON.stringify({t:+o,m:q.get('mode')==='erg'?'erg':'water',pc:q.get('pc')==='1'?1:0,ts:Date.now()}));   /* 18 Dec: pc=1 from the phone's Power curve button */
   history.replaceState({},'',location.pathname);
 }catch{}})();
 function adPeekPendingOpen(){
@@ -3937,6 +3937,7 @@ async function adRunPendingOpen(){
     adClearPendingOpen();
     applySessionUnits(session);
     addSessionFromData(sessionToAnalyserFmt(session),f.name.replace('RowSess_','').replace('.json',''),true,f.id);
+    if(po.pc)setTimeout(()=>{try{const v=document.getElementById('videosec');if(v&&v.offsetParent)v.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}},1500);   // 18 Dec: straight to the power curve
   }finally{_adOpenBusy=false;}
 }
 async function loadRecordEntry(r, mode){
