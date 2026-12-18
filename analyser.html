@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_136">
+<meta name="br-build" content="Analyser_261218_137">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15952,7 +15952,7 @@ async function trDrivePull() {
     const d = await AnalyserDrive.pullApp(TREND_FILE);
     if (d === undefined) return;
     _trPulled = true;
-    if (d && d.db) { const db = trDB(); let n = 0; for (const id in d.db) { const x = d.db[id]; if (x && x.v === TREND_V && !(db[id] && db[id].v === TREND_V)) { db[id] = x; n++; } } if (n) trSave(true); }
+    if (d && d.db) { const db = trDB(); let n = 0; for (const id in d.db) { const x = d.db[id]; if (x && x.v === TREND_V && (!(db[id] && db[id].v === TREND_V) || (x.rs && !db[id].rs && !db[id].erg))) { db[id] = x; n++; }   /* 18 Dec: + one with the rate-speed curve */ } if (n) trSave(true); }
   } catch (e) {}
 }
 function trDrivePush(now) {
@@ -16001,6 +16001,30 @@ function trDigest(conv, size) {
   const bis = v => { let lo = 0, hi = T.length - 1; if (v <= T[0]) return 0; if (v >= T[hi]) return hi; while (hi - lo > 1) { const mm = (lo + hi) >> 1; if (T[mm] <= v) lo = mm; else hi = mm; } return lo; };
   const hdg = s => { if (T.length < 5 || !(s.ms > 0)) return null; const a = bis(s.ms - 3000), b = bis(s.ms + 3000); if (b <= a || T[b] - T[a] < 2000) return null; const vx = PX[b] - PX[a], vy = PY[b] - PY[a], mm = Math.hypot(vx, vy); return mm < 3 ? null : [vx / mm, vy / mm]; };
   const H = st.map(hdg);
+  /* 18 Dec: RATE-SPEED CURVE. Steady rowing only: a stretch is 10+ strokes in a row holding
+     the rate within 1 spm of the stretch's average; it ends at a gap of 10 s, a turn (heading
+     change over 37 deg from one stroke to the next) or a stroke outside 14-40 spm / 1:00-5:30.
+     Bands are centred on even rates (24 = 23-25), where most work is rated, so a piece at 24
+     is not split across two bands.
+     The first 3 strokes of each stretch are dropped (the boat still settling). Then per
+     band (by the stretch's average rate): the session's speed with its fastest and slowest 20%
+     of strokes trimmed, [m/s, strokes, DPS]. Needs 7 strokes in the band. */
+  {
+    const S = (conv.strokes || []).filter(q => q && q.ms > 0).sort((a, b) => a.ms - b.ms), acc = {};
+    const okS = q => q.rate >= TREND_BAND_MIN && q.rate < TREND_BAND_MAX && q.pace >= 60 && q.pace <= 330;
+    let cur = [], sr = 0, hp = null;
+    const end = () => { if (cur.length >= 10) { const b = Math.round(sr / cur.length / 2) * 2, a = acc[b] || (acc[b] = { v: [], d: [] }); cur.slice(3).forEach(q => { a.v.push(500 / q.pace); if (q.dps > 1 && q.dps < 25) a.d.push(q.dps); }); } cur = []; sr = 0; hp = null; };
+    S.forEach(q => {
+      if (!okS(q)) { end(); return; }
+      const h = hdg(q);
+      if (cur.length && (q.ms - cur[cur.length - 1].ms >= 10000 || Math.abs(q.rate - sr / cur.length) > 1 || (h && hp && h[0] * hp[0] + h[1] * hp[1] < 0.8))) end();
+      cur.push(q); sr += q.rate; if (h) hp = h;
+    });
+    end();
+    const tm = A => { A = A.slice().sort((x, y) => x - y); const k = A.length >= 5 ? Math.floor(A.length * 0.2) : 0, t = A.slice(k, A.length - k); return t.reduce((x, y) => x + y, 0) / t.length; };
+    dg.rs = {};
+    Object.keys(acc).forEach(b => { const a = acc[b]; if (a.v.length >= 7) dg.rs[b] = [+tm(a.v).toPrecision(5), a.v.length, a.d.length >= 7 ? +tm(a.d).toPrecision(4) : null]; });
+  }
   for (const m of mets) {
     if (m.k === 'pace') continue;
     const rows = [];
@@ -17566,6 +17590,86 @@ function trModeChips(m) { return '<span style="display:flex;gap:4px;"><button cl
 function trModeWire(ov, host) {
   ov.querySelectorAll('[data-trmode]').forEach(b => b.onclick = () => { try { localStorage.setItem('br_tr_mode', b.dataset.trmode); } catch (e) {} if (host) delete host.dataset.on; if (b.dataset.trmode === 'erg') showErgTrends(host); else showTrendsModal(host, null, true); });
 }
+/* 18 Dec: RATE-SPEED CURVE for one boat type. D: [{t, rs:{band:[m/s, strokes, DPS]}, id, f}],
+   every analysed session of the boat. At each 2-spm band: the sessions' speeds, the fastest and
+   slowest session dropped once there are 5+, averaged; shown with 3+ sessions and 60+ strokes.
+   Shaded: the middle half of sessions. Grey: all-time. Dotted: last season. Tap a session to
+   add its own line. */
+function trRsDraw(host, D, ui, o) {
+  if (!host) return;
+  const rg = trPerRange(ui.p), inR = t => t >= rg[0] && t < rg[1];
+  const agg = L => { const by = {}; L.forEach(d => Object.keys(d.rs).forEach(b => { const e = d.rs[b]; if (e && e[0] > 0) (by[b] = by[b] || []).push(e); }));
+    return Object.keys(by).map(b => { const A = by[b], nk = A.reduce((a, e) => a + e[1], 0); if (A.length < 3 || nk < 60) return null;
+      const v = A.map(e => e[0]).sort((p, q) => p - q), T = v.length >= 5 ? v.slice(1, -1) : v, qt = f => v[Math.round(f * (v.length - 1))];
+      const dd = A.map(e => e[2]).filter(z => z > 0).sort((p, q) => p - q), DD = dd.length >= 5 ? dd.slice(1, -1) : dd;
+      return { b: +b, v: T.reduce((a, z) => a + z, 0) / T.length, lo: qt(0.25), hi: qt(0.75), ns: A.length, nk, dps: DD.length ? DD.reduce((a, z) => a + z, 0) / DD.length : null }; }).filter(Boolean).sort((a, b) => a.b - b.b); };
+  const P = D.filter(d => inR(d.t)), cur = agg(P), allC = ui.p !== 'All' ? agg(D) : [];
+  const sm = /^S(\d{4})$/.exec(ui.p || ''), py = sm ? +sm[1] - 1 : trSeasonOf(Date.now()) - 1, pr = trPerRange('S' + py);
+  const prevC = agg(D.filter(d => d.t >= pr[0] && d.t < pr[1])), prevL = 'Season ' + trSeasonLbl(py);
+  const sel = ui.rss ? D.find(d => d.id === ui.rss) : null;
+  const selC = sel ? Object.keys(sel.rs).map(b => ({ b: +b, v: sel.rs[b][0], dps: sel.rs[b][2], nk: sel.rs[b][1] })).sort((a, b) => a.b - b.b) : [];
+  const pc = v => 500 / v, dS = t => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' }), esc = _secEsc;
+  const vs = (a, b) => { if (!a || !b) return '<td style="text-align:right;padding:5px 6px;">\u2014</td>'; const d = pc(a.v) - pc(b.v), c = Math.abs(d) < 0.3 ? 'var(--text)' : d < 0 ? '#27ae60' : '#e74c3c'; return '<td style="text-align:right;padding:5px 6px;font-weight:700;color:' + c + ';">' + (Math.abs(d) < 0.05 ? '0.0' : (d < 0 ? '\u2212' : '+') + Math.abs(d).toFixed(1)) + ' s</td>'; };
+  let h = '<div style="font-size:12px;line-height:1.5;margin:2px 0 8px;">Your average ' + (paceULabel().startsWith('/') ? 'pace' : 'speed') + ' at each stroke rate in the <b>' + esc(o.boat) + '</b> (24 spm = 23 to 25). <b>Steady rowing only:</b> 10+ strokes in a row holding the rate within 1 spm, the first 3 dropped, ended by a stop or a turn. Each session\u2019s fastest and slowest 20% of strokes are trimmed; at each rate the fastest and slowest session are dropped once there are 5 or more. A rate shows with at least 3 sessions and 60 strokes.</div>';
+  if (!cur.length) { host.innerHTML = h + '<div style="padding:24px 4px;font-size:13px;">' + (o.busy ? 'Analysing sessions\u2026 the curve appears as they come in.' : (P.length ? 'Not enough steady rowing at any rate yet in this period (needs 3 sessions and 60 strokes at a rate).' : 'No analysed ' + esc(o.boat) + ' sessions in this period.')) + '</div>'; return; }
+  h += '<div style="position:relative;height:300px;"><canvas id="_rs_cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;"></canvas><div id="_rs_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:2;"></div></div>'
+    + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px;"><span><b style="color:#1E88E5;">\u25CF\u2014</b> This period</span><span><b style="color:#1E88E5;opacity:.35;">\u2588</b> Middle half of sessions</span>' + (allC.length ? '<span><b style="color:#8e8e93;">\u2014\u2014</b> All-time</span>' : '') + (prevC.length ? '<span><b style="color:#6c3483;">\u00B7\u00B7\u00B7\u00B7</b> ' + prevL + '</span>' : '') + (sel ? '<span><b style="color:#e67e22;">\u25CF\u2014</b> ' + dS(sel.t) + '</span>' : '') + '</div>';
+  const find = (C, b) => C.find(q => q.b === b) || null;
+  const th = 'padding:5px 6px;text-align:right;font-size:11px;font-weight:700;border-bottom:2px solid var(--border);';
+  h += '<div style="overflow-x:auto;margin-top:12px;"><table style="width:100%;min-width:560px;border-collapse:collapse;font-size:13px;"><tr><th style="' + th + 'text-align:left;">Rate (\u00B11)</th><th style="' + th + '">' + (paceULabel().startsWith('/') ? 'Pace ' : 'Speed ') + paceULabel() + '</th><th style="' + th + '">DPS</th><th style="' + th + '">Sessions</th><th style="' + th + '">Strokes</th>' + (allC.length ? '<th style="' + th + '">vs all-time</th>' : '') + (prevC.length ? '<th style="' + th + '">vs ' + prevL.toLowerCase() + '</th>' : '') + '</tr>';
+  cur.forEach(c => { const td = 'padding:5px 6px;text-align:right;border-bottom:1px solid var(--border);';
+    h += '<tr><td style="' + td + 'text-align:left;font-weight:700;">' + c.b + ' spm</td><td style="' + td + 'font-weight:800;">' + fmtPaceU(pc(c.v), false, true) + '</td><td style="' + td + '">' + (c.dps ? fmtDPSU(c.dps) + ' ' + dpsULabelU() : '\u2014') + '</td><td style="' + td + '">' + c.ns + '</td><td style="' + td + '">' + c.nk.toLocaleString() + '</td>'
+      + (allC.length ? vs(c, find(allC, c.b)).replace('padding:5px 6px;', td) : '') + (prevC.length ? vs(c, find(prevC, c.b)).replace('padding:5px 6px;', td) : '') + '</tr>'; });
+  h += '</table></div><div style="font-size:11px;margin-top:4px;">vs columns: seconds per 500 m at the same rate. Green = faster now.</div>';
+  /* the sessions in this period, newest first: tap to put a session's own line on the chart */
+  const SL = P.slice().sort((a, b) => b.t - a.t);
+  h += '<div style="font-size:13px;font-weight:800;margin:16px 0 4px;">Sessions in this period</div><div style="font-size:12px;margin-bottom:6px;">Tap a session to put its own line on the chart. Tap the date to open it.</div>';
+  SL.forEach(d => { const B = Object.keys(d.rs).map(Number).sort((a, b) => a - b), nk = B.reduce((a, b) => a + d.rs[b][1], 0), on = sel === d;
+    h += '<div data-rss="' + esc(d.id) + '" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 8px;border-top:1px solid var(--border);cursor:pointer;font-size:13px;' + (on ? 'background:var(--s2);border-left:6px solid #e67e22;' : 'border-left:6px solid transparent;') + '">'
+      + '<a data-rso="' + esc(d.id) + '" style="width:78px;font-weight:700;text-decoration:underline;cursor:pointer;">' + dS(d.t) + '</a>'
+      + '<span style="flex:1;min-width:140px;">' + (B.length ? 'Steady at ' + (B.length > 1 ? B[0] + '\u2013' + B[B.length - 1] : B[0]) + ' spm' : 'No steady stretch of 10+ strokes') + '</span><span style="font-weight:700;">' + (nk ? nk.toLocaleString() + ' strokes' : '') + '</span></div>'; });
+  host.innerHTML = h;
+  host.querySelectorAll('[data-rss]').forEach(r => r.onclick = () => { ui.rss = ui.rss === r.dataset.rss ? null : r.dataset.rss; o.save && o.save(); trRsDraw(host, D, ui, o); });
+  host.querySelectorAll('[data-rso]').forEach(a => a.onclick = async ev => { ev.stopPropagation(); const d = D.find(x => x.id === a.dataset.rso); if (!d || o.sq) return;
+    toast('Loading session\u2026'); try { const session = await AnalyserDrive.fetchSession(d.id); applySessionUnits(session); document.getElementById('_trend_modal')?.querySelector('#_tr_close')?.click(); addSessionFromData(sessionToAnalyserFmt(session), String(d.f && d.f.name || '').replace('RowSess_', '').replace('.json', ''), true, d.id); } catch (err) { if (!driveAuthExpired(err)) toast('Load failed: ' + err.message); } });
+  /* chart: rate across, pace up (faster higher) */
+  const cv = host.querySelector('#_rs_cv'), wrap = cv.parentElement, dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cs = getComputedStyle(document.body), txc = cs.getPropertyValue('--text') || '#222', bd = cs.getPropertyValue('--border') || '#ccc';
+  const L = 58, Rr = 16, T = 14, B = 30, pw = W - L - Rr, ph = H - T - B;
+  const lines = [cur, allC, prevC, selC], bs = [].concat(...lines.map(C => C.map(q => q.b)));
+  const bA = Math.min(...bs), bZ = Math.max(...bs), b0 = bA - 1, b1 = bZ + 1;
+  const ps = [].concat(...lines.map(C => C.map(q => pc(q.v))), cur.map(q => pc(q.lo)), cur.map(q => pc(q.hi)));
+  let p0 = Math.min(...ps), p1 = Math.max(...ps); const pad = (p1 - p0) * 0.1 || 3; p0 -= pad; p1 += pad;
+  const st = [1, 2, 5, 10, 15, 20, 30, 60].find(q => (p1 - p0) / q <= 6) || 120; p0 = Math.floor(p0 / st) * st; p1 = Math.ceil(p1 / st) * st;
+  const sx = r => L + (r - b0) / Math.max(1, b1 - b0) * pw, sy = p => T + (p - p0) / (p1 - p0) * ph;
+  x.font = '11px -apple-system,sans-serif'; x.fillStyle = txc; x.strokeStyle = bd; x.lineWidth = 1; x.textAlign = 'right'; x.textBaseline = 'middle';
+  for (let p = p0; p <= p1 + 0.01; p += st) { const y = sy(p); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(fmtPaceU(p, true), L - 6, y); }
+  x.textAlign = 'center'; x.textBaseline = 'top';
+  for (let r = bA; r <= bZ; r += 2) { const X = sx(r); x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke(); x.fillText(r + (r === bZ ? ' spm' : ''), X, T + ph + 7); }
+  const mid = q => q.b;
+  /* middle half of sessions, shaded */
+  if (cur.length > 1) { x.beginPath(); cur.forEach((q, i) => i ? x.lineTo(sx(mid(q)), sy(pc(q.hi))) : x.moveTo(sx(mid(q)), sy(pc(q.hi)))); cur.slice().reverse().forEach(q => x.lineTo(sx(mid(q)), sy(pc(q.lo)))); x.closePath(); x.globalAlpha = 0.15; x.fillStyle = '#1E88E5'; x.fill(); x.globalAlpha = 1; }
+  else cur.forEach(q => { x.globalAlpha = 0.15; x.fillStyle = '#1E88E5'; x.fillRect(sx(mid(q)) - 6, sy(pc(q.hi)), 12, sy(pc(q.lo)) - sy(pc(q.hi))); x.globalAlpha = 1; });
+  const ln = (C, col, lw, dash, dots) => { if (!C.length) return; x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); C.forEach((q, i) => i ? x.lineTo(sx(mid(q)), sy(pc(q.v))) : x.moveTo(sx(mid(q)), sy(pc(q.v)))); x.stroke(); x.setLineDash([]); if (dots) { x.fillStyle = col; C.forEach(q => { x.beginPath(); x.arc(sx(mid(q)), sy(pc(q.v)), dots, 0, Math.PI * 2); x.fill(); }); } };
+  ln(allC, '#8e8e93', 2, [], 0); ln(prevC, '#6c3483', 2, [2, 4], 0); ln(selC, '#e67e22', 2, [], 3); ln(cur, '#1E88E5', 2.5, [], 4);
+  if (pw / Math.max(1, cur.length) > 46) { x.font = 'bold 11px -apple-system,sans-serif'; x.fillStyle = '#1E88E5'; x.textAlign = 'center'; x.textBaseline = 'bottom'; cur.forEach(q => x.fillText(fmtPaceU(pc(q.v), false, true), sx(mid(q)), sy(pc(q.v)) - 7)); }
+  /* hover or tap: the rate band's numbers on every line */
+  const tip = host.querySelector('#_rs_tip'), snap = x.getImageData(0, 0, cv.width, cv.height);
+  const hide = () => { tip.style.display = 'none'; x.putImageData(snap, 0, 0); };
+  const show = ev => { const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left; if (mx < L - 6 || mx > L + pw + 6) { hide(); return; }
+    let q = cur[0]; cur.forEach(c => { if (Math.abs(sx(mid(c)) - mx) < Math.abs(sx(mid(q)) - mx)) q = c; });
+    const X = sx(mid(q)), Y = sy(pc(q.v)); x.putImageData(snap, 0, 0); x.save(); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.strokeStyle = 'rgba(30,136,229,.45)'; x.lineWidth = 1; x.beginPath(); x.moveTo(X, T); x.lineTo(X, T + ph); x.stroke();
+    x.fillStyle = '#fff'; x.strokeStyle = '#1E88E5'; x.lineWidth = 2.5; x.beginPath(); x.arc(X, Y, 5, 0, Math.PI * 2); x.fill(); x.stroke(); x.restore();
+    const td = 'padding:1px 6px;text-align:right;', row = (lbl, col, c, n) => c ? '<tr><td style="padding:1px 6px 1px 0;font-weight:800;color:' + col + ';">' + lbl + '</td><td style="' + td + 'font-weight:800;">' + fmtPaceU(pc(c.v), false, true) + '</td><td style="' + td + '">' + (c.dps ? fmtDPSU(c.dps) + ' ' + dpsULabelU() : '') + '</td><td style="' + td + '">' + (n || '') + '</td></tr>' : '';
+    tip.innerHTML = '<b>' + q.b + ' spm</b> (' + (q.b - 1) + '\u2013' + (q.b + 1) + ')<table style="border-collapse:collapse;margin-top:3px;"><tr style="font-size:10px;font-weight:700;"><td></td><td style="' + td + '">' + paceULabel() + '</td><td style="' + td + '">DPS</td><td style="' + td + '"></td></tr>'
+      + row('This period', '#1E88E5', q, q.ns + ' sessions') + '<tr><td style="padding:1px 6px 1px 0;">Middle half</td><td colspan="3" style="padding:1px 6px;">' + fmtPaceU(pc(q.hi), false, true) + ' \u2013 ' + fmtPaceU(pc(q.lo), false, true) + '</td></tr>' + row('All-time', '#8e8e93', find(allC, q.b), (find(allC, q.b) || {}).ns ? find(allC, q.b).ns + ' sessions' : '') + row(prevL, '#6c3483', find(prevC, q.b), (find(prevC, q.b) || {}).ns ? find(prevC, q.b).ns + ' sessions' : '') + row(sel ? dS(sel.t) : '', '#e67e22', sel ? find(selC, q.b) : null, sel && find(selC, q.b) ? find(selC, q.b).nk + ' strokes' : '') + '</table>';
+    tip.style.display = ''; const tw = tip.offsetWidth, tht = tip.offsetHeight;
+    tip.style.left = Math.max(0, Math.min(W - tw, X + 12 + tw > W ? X - tw - 12 : X + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(H - tht, Y - tht - 10)) + 'px'; };
+  cv.onpointermove = show; cv.onpointerdown = show; cv.onpointerleave = hide;
+}
 async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad code - trends per athlete from the squad's sessions
   if (!isPro()) {
     if (host) { host.innerHTML = '<div class="brpill"><div class="sz-lhd" style="margin-bottom:8px;">Trends</div><div style="font-size:13px;line-height:1.5;margin-bottom:10px;">What makes each boat faster, pooled over all your sessions. Trends are a Pro feature.</div><button class="dzbtn dzbtn-sec" onclick="showPlanModal(\'Trends are a Pro feature.\')"><span>See plans</span></button></div>'; }
@@ -17592,9 +17696,11 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
     + '<button id="_tr_scan" class="filt-chip" style="display:none;text-transform:none;"></button>'
     + '<button id="_tr_close" style="background:var(--s3);border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;">Close</button></div>'
     + '<div style="padding:10px 14px 0;flex-shrink:0;">'
+    + '<div id="_tr_view" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>'
     + '<div id="_tr_boats" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>'
     + '<div id="_tr_period" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div></div>'
     + '<div style="flex:1;min-height:0;overflow-y:auto;padding:0 14px 12px;">'
+    + '<div id="_tr_rs"></div>'
     + '<div id="_tr_rate"></div>'
     + '<div id="_tr_table"></div>'
     + '<div id="_tr_chartbox" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">'
@@ -17648,13 +17754,16 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   if (!METRIC_DEFS.some(m => m.k === ui.k)) ui.k = 'pace';
   if (!trPerOk(ui.p)) ui.p = '6M';   // 15 Dec: seasons too
   if (!Array.isArray(ui.bands)) ui.bands = null;
+  if (ui.v !== 'drv') ui.v = 'rs';   // 18 Dec: rate-speed curve first
   const saveUI = () => { try { localStorage.setItem(uiKey, JSON.stringify(ui)); } catch {} };
   const inR = t => { const r = trPerRange(ui.p); return t >= r[0] && t < r[1]; };
   if (!sq) { $('_tr_status').textContent = 'Loading saved trends…'; await trDrivePull(); if (!alive()) return; }
   const db = db0();
-  const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size))); };
+  const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };   /* 18 Dec: older digests have no rate-speed curve: analysed again */
   const inView = () => water.filter(w => w.g === ui.g && inR(w.ts));
-  const queue = () => inView().filter(w => !ok(w.f)).sort((a, b) => b.ts - a.ts);
+  /* 18 Dec: the rate-speed curve compares with all-time, so it analyses every session of the boat */
+  const scope = () => ui.v === 'rs' ? water.filter(w => w.g === ui.g) : inView();
+  const queue = () => scope().filter(w => !ok(w.f)).sort((a, b) => b.ts - a.ts);
   const digs = () => inView().map(w => ({ w, d: db[w.f.id] })).filter(x => x.d && x.d.v === TREND_V && !x.d.erg);
 
   function renderBoats() {
@@ -17669,7 +17778,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   }
   function status() {
     if (!alive()) return;
-    const v = inView(), done = v.filter(w => ok(w.f)).length, q = v.length - done;
+    const v = scope(), done = v.filter(w => ok(w.f)).length, q = v.length - done;
     $('_tr_status').textContent = done + ' of ' + v.length + ' ' + gLabel(ui.g) + ' session' + (v.length === 1 ? '' : 's') + ' analysed' + (scanning ? ' · analysing…' : '');
     const sb = $('_tr_scan');
     if (scanning) { sb.style.display = ''; sb.textContent = 'Stop'; sb.onclick = () => { stop = true; }; }
@@ -17758,8 +17867,17 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   }
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   let _drv = {};
+  function renderView() {
+    $('_tr_view').innerHTML = [['rs', 'Rate\u2013speed curve'], ['drv', 'Speed drivers']].map(v => '<button class="filt-chip' + (ui.v === v[0] ? ' on' : '') + '" data-v="' + v[0] + '" style="text-transform:none;">' + v[1] + '</button>').join('');
+    $('_tr_view').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { ui.v = b.dataset.v; saveUI(); renderView(); draw(); status(); scan(); });
+  }
+  function rsDraw() {
+    const all = water.filter(w => w.g === ui.g).map(w => ({ w, d: db[w.f.id] })).filter(x => x.d && x.d.rs && !x.d.erg).map(x => ({ t: x.d.t || x.w.ts, rs: x.d.rs, id: x.w.f.id, f: x.w.f }));
+    trRsDraw($('_tr_rs'), all, ui, { boat: gLabel(ui.g), busy: scanning, save: saveUI, sq });
+  }
   function draw() {
     if (!alive()) return;
+    { const rsv = ui.v === 'rs'; $('_tr_rs').style.display = rsv ? '' : 'none'; ['_tr_rate', '_tr_table', '_tr_chartbox'].forEach(id => { $(id).style.display = rsv ? 'none' : ''; }); if (rsv) { rsDraw(); return; } }
     _drv = drivers();
     const mets = trMetrics();
     // stroke rate box
@@ -17834,6 +17952,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   }
   function drawChart() {
     if (!alive()) return;
+    if (ui.v === 'rs') { rsDraw(); return; }
     const met = METRIC_DEFS.find(m => m.k === ui.k) || METRIC_DEFS.find(m => m.k === 'pace');
     const isP = met.k === 'pace';
     const fmtV = v => isP ? fmtPaceU(500 / v) : met.fmtAvg(v);
@@ -17952,7 +18071,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
     catch (err) { if (!driveAuthExpired(err)) toast('Load failed: ' + err.message); }
   });
   window.addEventListener('resize', drawChart);
-  renderBoats(); renderPeriods(); draw(); status();
+  renderView(); renderBoats(); renderPeriods(); draw(); status();
   scan();
 }
 async function showSummaryModal(){
