@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_143">
+<meta name="br-build" content="Analyser_261218_144">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23640,13 +23640,13 @@ function ergSessPcDraw(host, all, sel) {
   const hd = '<th style="' + th + '">Watts</th><th style="' + th + '">Pace</th><th style="' + th + '">Rate</th><th style="' + th + '">Drive length</th><th style="' + th + '">m / stroke</th>', bl = 'border-left:2px solid var(--border);';
   let tb = '<div style="overflow-x:auto;margin-top:10px;"><table style="width:100%;min-width:' + (on ? 860 : 460) + 'px;border-collapse:collapse;">'
     + '<tr><th></th>' + (on ? '<th colspan="6" style="' + th + 'text-align:center;color:#c0392b;font-size:12px;">Your best: ' + L + '</th>' : '') + '<th colspan="' + (on ? 6 : 5) + '" style="' + th + 'text-align:center;color:#1E88E5;font-size:12px;' + (on ? bl : '') + '">This session</th></tr>'
-    + '<tr><th style="' + th + 'text-align:left;">Time</th>' + (on ? hd + '<th style="' + th + '">When</th>' : '') + hd.replace('<th style="' + th + '">Watts', '<th style="' + th + (on ? bl : '') + '">Watts') + (on ? '<th style="' + th + '">vs best</th>' : '') + '</tr>';
+    + '<tr><th style="' + th + 'text-align:left;">Time</th>' + (on ? hd + '<th style="' + th + '">When</th>' : '') + hd.replace('<th style="' + th + '">Watts', '<th style="' + th + (on ? bl : '') + '">Watts') + (on ? '<th style="' + th + '">vs ' + L + '</th>' : '') + '</tr>';
   Ds.forEach(D => { const b = best[D], sv = sel.pd[D], pct = b && sv ? Math.round((sv[0] / b.v[0] - 1) * 100) : null;
     tb += '<tr style="border-top:1px solid var(--border);"><td style="' + td + 'text-align:left;font-weight:800;">' + ergPdLbl(D) + '</td>'
       + (on ? cols(b && b.v) + '<td style="' + td + '">' + (b ? whenA(b.e) : '\u2014') + '</td>' : '')
       + cols(sv).replace('<td style="' + td, '<td style="' + (on ? bl : '') + td).replace(/<td style="([^"]*)">/g, (m, st) => '<td style="' + st + 'color:#1E88E5;">')
       + (on ? '<td style="' + td + 'font-weight:800;color:' + (pct == null ? 'var(--text)' : pct >= 0 ? '#27ae60' : '#E53935') + ';">' + (pct == null ? '\u2014' : pct >= 0 ? (pct === 0 && b.e === sel ? 'best' : '+' + pct + '%') : pct + '%') + '</td>' : '') + '</tr>'; });
-  tb += '</table></div><div style="font-size:11px;line-height:1.45;margin-top:6px;">Watts = the highest average power held for that long (work \u00f7 time), not counting rests; rate, drive length and metres per stroke over that same stretch.' + (on ? ' vs best: this session\u2019s watts against your best for that time in ' + L.toLowerCase() + '.' : '') + '</div>';
+  tb += '</table></div><div style="font-size:11px;line-height:1.45;margin-top:6px;">Watts = the highest average power held for that long (work \u00f7 time), not counting rests; rate, drive length and metres per stroke over that same stretch.' + (on ? ' vs ' + L + ': this session\u2019s watts against the red curve (' + L.toLowerCase() + ') at that time.' : '') + '</div>';
   host.innerHTML = h + tb;
   host.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { try { localStorage.setItem('br_ergsess_cmp', b.dataset.sc); } catch (e) {} ergSessPcDraw(host, all, sel); try { document.activeElement && document.activeElement.blur(); } catch (e2) {} });
   host.querySelectorAll('[data-pdo]').forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); const e = E.find(q => q.t === +a.dataset.pdo), f = e && window._ergFileOf && window._ergFileOf(e); if (!f) return;
