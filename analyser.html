@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_140">
+<meta name="br-build" content="Analyser_261218_141">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3186,6 +3186,7 @@ function sessionToAnalyserFmt(s) {
     boat_mixed: !!(s.sessionMode !== 'erg' && s.boatMixed && s.boatType && s.boatType !== '1x'),
     boat_coastal: !!(s.sessionMode !== 'erg' && s.boatCoastal && s.boatType),
     loc_name: (s.sessionMode !== 'erg' && s.locName) ? String(s.locName) : null,
+    imported_from: s.imported ? String(s.imported.from || 'import') : null,   // 18 Dec
   };
   const num = v => (v!=null&&!isNaN(+v)) ? +v : NaN;
   const t0 = s.startTime;
@@ -8791,7 +8792,7 @@ async function histWalk(name, blob, fn, depth) {
     if ((depth || 0) > 3) return;
     for (const ent of await histZipEntries(blob)) {
       if (/\/$/.test(ent.name) || /(^|\/)(__macosx|\.)/i.test(ent.name)) continue;
-      if (!/\.(zip|fit|gpx|tcx|csv)(\.gz)?$/i.test(ent.name)) continue;   // 16 Dec: + Concept2 CSV
+      if (!/\.(zip|fit|gpx|tcx|csv)(\.gz)?$/i.test(ent.name) && !/summarizedActivities[^/]*\.json$/i.test(ent.name)) continue;   // 16 Dec: + Concept2 CSV; 18 Dec: + Garmin's activity list (names)
       let b; try { b = await histZipRead(blob, ent); } catch (e) { continue; }
       await histWalk(ent.name, b, fn, (depth || 0) + 1);
     }
@@ -8802,7 +8803,7 @@ async function histWalk(name, blob, fn, depth) {
     let b; try { b = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob(); } catch (e) { return; }
     return histWalk(name.replace(/\.gz$/i, ''), b, fn, depth);
   }
-  if (/\.(fit|gpx|tcx|csv)$/.test(n)) await fn(name, blob);
+  if (/\.(fit|gpx|tcx|csv)$/.test(n) || /summarizedactivities[^/]*\.json$/.test(n)) await fn(name, blob);   // 18 Dec: + Garmin activity list
 }
 function histFitVal(dv, p, fs, bt, le) {
   const b = bt & 0x1F;
@@ -8861,6 +8862,20 @@ function histXml(text) {
   return { row: /row/.test(sp) ? 'water' : null,
     recs: [...all(doc, 'Trackpoint')].map(tp => ({ t: Date.parse(txt(tp, 'Time')), lat: num(tp, 'LatitudeDegrees'), lon: num(tp, 'LongitudeDegrees'), hr: num(one(tp, 'HeartRateBpm'), 'Value'), rate: num(tp, 'Cadence'), dist: num(tp, 'DistanceMeters'), spd: num(tp, 'Speed'), pw: num(tp, 'Watts') })),
     laps: [...all(doc, 'Lap')].map(l => ({ start: Date.parse(l.getAttribute('StartTime') || ''), time: num(l, 'TotalTimeSeconds'), dist: num(l, 'DistanceMeters'), rest: txt(l, 'Intensity') === 'Resting' })) };
+}
+/* 18 Dec: Garmin account export: DI-Connect-Fitness/..._summarizedActivities.json lists every
+   activity with its name. [{t: start ms, name, type}] for rows only. */
+function garminNames(txt) {
+  let j; try { j = JSON.parse(txt); } catch (e) { return []; }
+  const out = [], walk = a => (Array.isArray(a) ? a : [a]).forEach(x => {
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x.summarizedActivitiesExport)) { walk(x.summarizedActivitiesExport); return; }
+    const t = +x.startTimeGmt || +x.beginTimestamp || Date.parse(String(x.startTimeGMT || '').replace(' ', 'T') + 'Z') || 0;
+    const ty = String((x.activityType && typeof x.activityType === 'object' ? x.activityType.typeKey : x.activityType) || x.sportType || '');
+    const nm = String(x.name || x.activityName || '').trim();
+    if (t > 9e11 && nm && (!ty || /row/i.test(ty))) out.push({ t, name: nm.slice(0, 40), type: ty });
+  });
+  walk(j); return out;
 }
 function histHav(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
 /* records -> a BoatRun session (the same shape the app saves) */
@@ -9250,7 +9265,7 @@ const C2L = {
 function importHistoryPick() {
   if (!AnalyserDrive.isSignedIn()) { toast('Link Google Drive first'); return; }
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = '.zip,.fit,.gpx,.tcx,.gz,.csv'; inp.multiple = true; inp.style.display = 'none';   // 16 Dec: + Concept2 CSV
+  inp.type = 'file'; inp.accept = '.zip,.fit,.gpx,.tcx,.gz,.csv,.json'; inp.multiple = true; inp.style.display = 'none';   // 16 Dec: + Concept2 CSV
   document.body.appendChild(inp);
   inp.onchange = async () => {
     const files = [...(inp.files || [])]; inp.remove();
@@ -9261,12 +9276,14 @@ function importHistoryPick() {
     /* what you already have: start and length of every session, from its file name */
     const spans = have.filter(f => f.appProperties && f.appProperties.sid).map(f => { const st = +f.appProperties.sid, m = /_(\d+)h(\d+)m(\d+)s/.exec(f.name || ''); return [st, st + (m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000 : 600000)]; });
     const overlaps = (s0, s1) => spans.some(([a, b]) => Math.min(b, s1) - Math.max(a, s0) > Math.min(b - a, s1 - s0) * 0.3 || Math.abs(a - s0) < 120000);
+    const gNames = [];   // 18 Dec: Garmin activity names from the export's summarizedActivities file
     const found = []; let seen = 0, notRow = 0, indoor = 0, dup = 0, bad = 0, nErg = 0;
     const c2S = [], c2Sum = [];   // 16 Dec: Concept2 stroke files and season rows
     toast('Reading files…', 60000);
     for (const f of files) {
       try {
         await histWalk(f.name, f, async (name, blob) => {
+          if (/\.json$/i.test(name)) { try { garminNames(await blob.text()).forEach(x => gNames.push(x)); } catch (e) {} return; }
           seen++; if (seen % 25 === 0) toast('Reading files… ' + seen + ' checked, ' + found.length + ' rows found', 60000);
           let r = null, src = 'Imported', ergRow = false;
           try {
@@ -9301,6 +9318,20 @@ function importHistoryPick() {
       pieces['c2' + (x.id || x.t)] = { t: x.t, dur: Math.round(x.dur * 10) / 10, dist: Math.round(x.dist || 0), w: Math.round(x.w), r: x.r > 0 ? x.r : null, lab: x.desc || (Math.round(x.dist) + 'm'), st: 1, rev: Date.now() };
     });
     const nP = Object.keys(pieces).length;
+    /* 18 Dec: Garmin names: new rows take theirs; rows already in BoatRun with no name of their own
+       (or only "Garmin row") are renamed, matched by start time within 90 s */
+    if (gNames.length) {
+      const gAt = t => { let b = null; gNames.forEach(g => { const d = Math.abs(g.t - t); if (d < 90000 && (!b || d < Math.abs(b.t - t))) b = g; }); return b; };
+      found.forEach(s => { const g = gAt(s.startTime); if (g) s.name = g.name; });
+      const gen = n => !n || /^(Garmin|Imported|Suunto|Wahoo|Polar|COROS|Strava)( indoor)? (row|erg)$/i.test(n);
+      const ren = have.filter(f => f.appProperties && +f.appProperties.sid > 0 && /^RowSess_/.test(f.name || '') && gen(nameFromFilename(f.name))).map(f => ({ f, g: gAt(+f.appProperties.sid) })).filter(x => x.g && x.g.name !== nameFromFilename(x.f.name));
+      if (ren.length && confirm('Garmin names found for ' + ren.length + ' session' + (ren.length === 1 ? '' : 's') + ' already in BoatRun that have no name of their own (e.g. "' + ren[0].g.name + '").\n\nAdd the names?')) {
+        let nr = 0, nf = 0;
+        for (const x of ren) { toast('Adding Garmin names ' + (nr + nf + 1) + '/' + ren.length + '\u2026', 60000); try { await AnalyserDrive.patchName(x.f.id, x.g.name); nr++; } catch (e) { if (driveAuthExpired(e)) break; nf++; } }
+        toast(nr + ' session' + (nr === 1 ? '' : 's') + ' named from Garmin' + (nf ? ', ' + nf + ' failed' : ''), 6000);
+        AnalyserDrive._invalidateFolder(); if (!found.length && !nP) { try { showStartup(); } catch (e) {} }
+      }
+    }
     if (!found.length && !nP) { toast('No new rows found' + (dup ? ' (' + dup + ' already in BoatRun)' : '') + ' · ' + seen + ' files checked', 8000); return; }
     if (!found.length) {
       if (!confirm('Found ' + nP + ' Concept2 piece' + (nP === 1 ? '' : 's') + ' with no rests.' + (dup ? '\n' + dup + ' already in BoatRun - skipped.' : '') + '\n\nAdd them to the Erg Trends power curve? (Each is one point: its time and average watts. For full curves, import the stroke data CSV of the workout.)')) return;
@@ -15954,7 +15985,7 @@ async function trDrivePull() {
     const d = await AnalyserDrive.pullApp(TREND_FILE);
     if (d === undefined) return;
     _trPulled = true;
-    if (d && d.db) { const db = trDB(); let n = 0; for (const id in d.db) { const x = d.db[id]; if (x && x.v === TREND_V && (!(db[id] && db[id].v === TREND_V) || (x.rs && !db[id].rs && !db[id].erg))) { db[id] = x; n++; }   /* 18 Dec: + one with the rate-speed curve */ } if (n) trSave(true); }
+    if (d && d.db) { const db = trDB(); let n = 0; for (const id in d.db) { const x = d.db[id]; if (x && x.v === TREND_V && (!(db[id] && db[id].v === TREND_V) || (x.rs && !db[id].rs && !db[id].erg) || (x.gx != null && db[id].gx == null && !db[id].erg))) { db[id] = x; n++; }   /* 18 Dec: + one with the rate-speed curve */ } if (n) trSave(true); }
   } catch (e) {}
 }
 function trDrivePush(now) {
@@ -16003,6 +16034,10 @@ function trDigest(conv, size) {
   const bis = v => { let lo = 0, hi = T.length - 1; if (v <= T[0]) return 0; if (v >= T[hi]) return hi; while (hi - lo > 1) { const mm = (lo + hi) >> 1; if (T[mm] <= v) lo = mm; else hi = mm; } return lo; };
   const hdg = s => { if (T.length < 5 || !(s.ms > 0)) return null; const a = bis(s.ms - 3000), b = bis(s.ms + 3000); if (b <= a || T[b] - T[a] < 2000) return null; const vx = PX[b] - PX[a], vy = PY[b] - PY[a], mm = Math.hypot(vx, vy); return mm < 3 ? null : [vx / mm, vy / mm]; };
   const H = st.map(hdg);
+  /* 18 Dec: how far the GPS track ever got from where it started (m), and whether it was
+     imported: an imported "on-water" row that never left 100 m was most likely an erg row with
+     the watch on its outdoor setting (GPS wander made the distance) */
+  { let gx = 0; for (let i = 1; i < PX.length; i++) gx = Math.max(gx, Math.hypot(PX[i] - PX[0], PY[i] - PY[0])); dg.gx = G.length ? Math.round(gx) : -1; dg.imp = sum.imported_from ? 1 : 0; }
   /* 18 Dec: RATE-SPEED CURVE. Steady rowing only: a stretch is 10+ strokes in a row holding
      the rate within 1 spm of the stretch's average; it ends at a gap of 10 s, a turn (heading
      change over 37 deg from one stroke to the next) or a stroke outside 14-40 spm / 1:00-5:30.
@@ -17748,6 +17783,68 @@ function c2FixBar(r) {
   b.querySelector('#_c2fix_go').onclick = async () => { b.remove();
     try { AnalyserDrive._invalidateFolder(); const have = await AnalyserDrive._listFolder(); const n = await C2L.tidy(have); if (n) { AnalyserDrive._invalidateFolder(); try { showStartup(); } catch (e) {} } } catch (e) { if (!driveAuthExpired(e)) toast('Concept2 fix failed: ' + e.message, 6000); } };
 }
+/* 18 Dec: IMPORTED ROWS THAT LOOK LIKE ERG ROWS: an imported on-water session whose GPS never
+   got 100 m from the start. A bar offers a review; ticked ones become erg sessions (rate and
+   heart rate kept for the training load; the GPS distance and pace, which were only wander,
+   dropped). "Not erg" remembers them (br_erg_susp_ok) so they are not offered again. */
+function ergSuspects(files) {
+  const db = trDB(); let okd = {}; try { okd = JSON.parse(localStorage.getItem('br_erg_susp_ok') || '{}') || {}; } catch (e) {}
+  return (files || []).filter(f => !/_ERG(?:_|\.)/.test(f.name || '') && !okd[f.id]).filter(f => { const d = db[f.id]; return d && d.imp && d.gx >= 0 && d.gx < 100; });
+}
+function ergSuspectCheck(files) {
+  const L = ergSuspects(files); if (!L.length || document.getElementById('_ergsus_bar')) return;
+  const b = document.createElement('div'); b.id = '_ergsus_bar';
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px, env(safe-area-inset-bottom));z-index:9998;background:#fff;color:#111;border-left:5px solid #c0392b;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100% - 24px);font-size:13px;';
+  if (document.getElementById('_c2fix_bar')) b.style.bottom = '90px';
+  b.innerHTML = '<span style="flex:1;min-width:200px;"><b>' + L.length + ' imported on-water row' + (L.length === 1 ? '' : 's') + '</b> ' + (L.length === 1 ? 'looks like an erg row' : 'look like erg rows') + ': the GPS never left 100 m.</span><button id="_ergsus_go" style="padding:8px 14px;border:none;border-radius:8px;background:#c0392b;color:#fff;font-weight:800;font-size:13px;">Review</button><button id="_ergsus_no" style="padding:8px 12px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#111;font-weight:700;font-size:13px;">Later</button>';
+  document.body.appendChild(b);
+  b.querySelector('#_ergsus_no').onclick = () => b.remove();
+  b.querySelector('#_ergsus_go').onclick = () => { b.remove(); ergSuspectReview(L); };
+}
+function ergSuspectReview(L) {
+  document.getElementById('_ergsus_ov')?.remove();
+  const db = trDB(), ov = document.createElement('div'); ov.id = '_ergsus_ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:flex-start;justify-content:center;padding:max(24px, env(safe-area-inset-top)) 12px 12px;overflow:auto;';
+  const m = /_(\d+)m_(\d+)h(\d+)m(\d+)s/, dS = t => new Date(t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+  ov.innerHTML = '<div style="background:#fff;color:#111;border-radius:14px;padding:16px;width:100%;max-width:560px;font-size:13px;">'
+    + '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">Imported rows that look like erg rows</div>'
+    + '<div style="margin-bottom:10px;line-height:1.45;">These came in as on-water rows, but the GPS never got 100 m from where it started, so the watch was most likely on the erg. <b>Make erg sessions</b> keeps their time, stroke rate and heart rate (so your training load stays right) and drops the GPS distance and pace, which were only GPS wander. Untick any that really were on the water.</div>'
+    + '<label style="display:flex;gap:8px;align-items:center;font-weight:800;padding:6px 0;border-bottom:2px solid #ddd;"><input type="checkbox" id="_es_all" checked> All ' + L.length + '</label>'
+    + L.map(f => { const x = m.exec(f.name || ''), d = db[f.id] || {}, nm = nameFromFilename(f.name); return '<label style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #eee;"><input type="checkbox" data-es="' + f.id + '" checked><span style="flex:1;"><b>' + dS(+f.appProperties.sid) + '</b>' + (nm ? ' &middot; ' + _secEsc(nm) : '') + '<br>' + (x ? (+x[1]).toLocaleString() + ' m GPS &middot; ' + (+x[2] ? x[2] + 'h ' : '') + (+x[3]) + ' min' : '') + ' &middot; furthest ' + d.gx + ' m from the start</span></label>'; }).join('')
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><button id="_es_go" style="flex:1;padding:11px;border:none;border-radius:10px;background:#c0392b;color:#fff;font-weight:800;font-size:14px;">Make erg sessions</button><button id="_es_not" style="flex:1;padding:11px;border:1.5px solid #c0392b;border-radius:10px;background:#fff;color:#c0392b;font-weight:800;font-size:14px;">Ticked ones were on the water</button><button id="_es_close" style="padding:11px 14px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#111;font-weight:700;font-size:14px;">Close</button></div></div>';
+  document.body.appendChild(ov);
+  const ticked = () => [...ov.querySelectorAll('[data-es]')].filter(c => c.checked).map(c => L.find(f => f.id === c.dataset.es)).filter(Boolean);
+  ov.querySelector('#_es_all').onchange = e => ov.querySelectorAll('[data-es]').forEach(c => { c.checked = e.target.checked; });
+  ov.querySelector('#_es_close').onclick = () => ov.remove();
+  ov.querySelector('#_es_not').onclick = () => { const T = ticked(); if (!T.length) return; let o = {}; try { o = JSON.parse(localStorage.getItem('br_erg_susp_ok') || '{}') || {}; } catch (e) {} T.forEach(f => { o[f.id] = 1; }); try { localStorage.setItem('br_erg_susp_ok', JSON.stringify(o)); } catch (e) {} ov.remove(); toast('Kept as on-water rows', 3000); };
+  ov.querySelector('#_es_go').onclick = async () => {
+    const T = ticked(); if (!T.length) return; ov.remove();
+    let ok = 0, fail = 0;
+    for (const f of T) {
+      toast('Making erg sessions ' + (ok + fail + 1) + '/' + T.length + '\u2026', 60000);
+      try {
+        const s = await AnalyserDrive.fetchSession(f.id), n = JSON.parse(JSON.stringify(s));
+        n.sessionMode = 'erg'; n.distance = 0; n.avgPace = 0; n.avgDPS = 0; delete n.avgMovingPace; delete n.boatType; delete n.boatMixed; delete n.boatCoastal;
+        n.gpsTrace = []; n.paceTrace = []; n.paceTimes = []; n.laps = [];
+        (n.strokes || []).forEach(k => { k.pace = 0; k.dps = 0; k.dist = 0; });
+        n.erg = { source: 'watch', hasIntervals: false, splitCount: 0, workTime: n.duration, workDistance: 0, restTime: 0, restDistance: 0, avgPower: null, strokeCount: n.strokeCount || 0, curvesSaved: 0, device: 'Watch', dragFactor: null, intervals: [] };
+        n.name = String(n.name || '').replace(/ row$/, ' erg') || 'Erg (watch)';
+        n.imported = { ...(n.imported || {}), toErg: Date.now() };
+        const meta = { name: impSessionFilename(n), description: f.description || ' ', appProperties: { sid: n.id }, mimeType: 'application/json', parents: ['appDataFolder'] };
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+        form.append('file', new Blob([JSON.stringify(n)], { type: 'application/json' }));
+        const r = await AnalyserDrive._api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, 'Import', 60000);
+        AnalyserDrive._ok(r, 'Import');
+        await AnalyserDrive.deleteFile(f.id); await AnalyserDrive.tombstoneSession(f.name, f.appProperties && f.appProperties.sid);
+        delete db[f.id]; ok++;
+      } catch (e) { if (driveAuthExpired(e)) break; fail++; }
+    }
+    trSave(true); AnalyserDrive._invalidateFolder();
+    toast(ok + ' made erg session' + (ok === 1 ? '' : 's') + (fail ? ', ' + fail + ' failed' : ''), 6000);
+    try { showStartup(); } catch (e) {}
+  };
+}
 /* 18 Dec: BACKGROUND TRENDS SCAN. A little after the Analyser opens (signed in, Pro), every
    session not yet analysed (on-water rate-speed curve, erg power curve) is analysed quietly, newest
    first, one at a time with a pause, and saved to the trends file on Drive. Trends then opens
@@ -17769,7 +17866,7 @@ async function trBgScan() {
     const isE = f => /_ERG(?:_|\.)/.test(f.name || '');
     const need = f => { const d = db[f.id];
       if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && d.e.rs && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power and rate curves too
-      return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };
+      return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && ((d.rs && d.gx != null) || d.fail || d.erg)); };
     const Q = (files || []).filter(need).sort((a, b) => ts(b.name) - ts(a.name));
     let n = 0;
     for (const f of Q) {
@@ -17784,6 +17881,7 @@ async function trBgScan() {
       if (n % 10 === 0) trDrivePush();
     }
     if (n) { trSave(true); trDrivePush(true); }
+    try { ergSuspectCheck(files); } catch (e) {}   // 18 Dec
   } catch (e) {} finally { _trBgOn = false; }
 }
 async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad code - trends per athlete from the squad's sessions
@@ -17875,7 +17973,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
   const inR = t => { const r = trPerRange(ui.p); return t >= r[0] && t < r[1]; };
   if (!sq) { $('_tr_status').textContent = 'Loading saved trends…'; await trDrivePull(); if (!alive()) return; }
   const db = db0();
-  const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && (d.rs || d.fail || d.erg)); };   /* 18 Dec: older digests have no rate-speed curve: analysed again */
+  const ok = f => { const d = db[f.id]; return !!(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && ((d.rs && d.gx != null) || d.fail || d.erg)); };   /* 18 Dec: older digests have no rate-speed curve: analysed again */
   const inView = () => water.filter(w => w.g === ui.g && inR(w.ts));
   /* 18 Dec: the rate-speed curve compares with all-time, so it analyses every session of the boat */
   /* 18 Dec: ... and every other boat too (this boat first), so each boat's curve is ready when picked */
