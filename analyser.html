@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261218_144">
+<meta name="br-build" content="Analyser_261219_145">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20667,7 +20667,7 @@ async function anWellPull(force){
 async function anGcPullWell(){
   let pro=false;try{pro=isPro();}catch(e){}
   if(!pro||!gcIsOn())return 0;
-  const today=_dayKey(Date.now()),tw=WELLNESS[today]||{},need=!(tw.sleepScore>0);
+  const today=_dayKey(Date.now()),tw=WELLNESS[today]||{},need=!(tw.sleepScore>0)||!(tw.rhr>0)||!(tw.hrv>0);   /* 19 Dec: also until today's resting HR and HRV are in */
   const last=+(localStorage.getItem('br_gc_well_t')||0);
   if(Date.now()-last<(need?600000:3*3600000))return 0;
   const r=await fetch(GC_WORKER+'/gc/well?link='+gcLink(),{cache:'no-store'});if(!r.ok)return 0;
