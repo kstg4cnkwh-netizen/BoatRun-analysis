@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261221_146">
+<meta name="br-build" content="Analyser_261221_147">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2779,7 +2779,11 @@ function rollAtFracA(roll,frac){
   return roll[lo]*(1-f)+roll[hi]*f;
 }
 function fmtRoll(v){return (v>0?'+':'')+f1(v)+'\u00B0';}
-function metricFitsSession(k){ return isErgSession() ? ERG_TILE_KEYS.includes(k) : !ERG_ONLY_KEYS.includes(k); }
+function metricFitsSession(k){ if(!anFull()&&!AN_BASIC_KEYS.includes(k))return false; return isErgSession() ? ERG_TILE_KEYS.includes(k) : !ERG_ONLY_KEYS.includes(k); }
+/* 21 Dec: BASIC sees the Basic metrics only (pace, rate, DPS, HR; on the erg the PM5's watts too) and no
+   stroke curves, as on the phone. A coach looking at a squad rower's session sees everything (coaching is free). */
+const AN_BASIC_KEYS=['pace','rate','dps','hr','watts'];
+function anFull(){ if(isPro())return true; try{const e=SESSIONS[activeSessionIdx];return !!(e&&e.cv);}catch(e){return false;} }
 function applyTileOrder(ord){
   let order=ord;
   if(!order){
@@ -3686,7 +3690,7 @@ function addSessionFromData(d, label, replace, fileId, squadCode, notOwn) {
   }
   if (replace) { SESSIONS=[]; curveGroups=[]; activeSessionIdx=-1; }
   const idx=SESSIONS.length;
-  SESSIONS.push({label, d, fileId: fileId||null, squadCode: squadCode || d.squadCode || null});
+  SESSIONS.push({label, d, fileId: fileId||null, squadCode: squadCode || d.squadCode || null, cv: !!(squadCode || notOwn)});   // 21 Dec: cv = someone else's session, opened as coach
   /* Personal bests only come from the user's own sessions on Drive - never
      squad, coach or opened-from-file sessions. */
   if (fileId && !squadCode && !notOwn) updateRecords(recordsTrace(d), label, d.sum&&d.sum.start_time, fileId, (d.sum&&d.sum.session_mode==='erg')?'erg':'water', recBoatLblF(d.sum,fileId));
@@ -10323,7 +10327,7 @@ function buildCards(sum) {
     card('cw c-fdur','Duration',dur,ST.length+' strokes',null,'Total elapsed time of the session.')+
     (()=>{try{const sd=SESSIONS[activeSessionIdx]&&SESSIONS[activeSessionIdx].d,ws=windSummary(sd);if(!ws)return '';return card('cw c-fwind','Wind',windFmt(ws.ws),windDirName(ws.wd)+(ws.man?' \u00b7 set':(ws.g!=null?' \u00b7 gust '+windFmt(ws.g):'')),null,ws.man?'Wind set by hand for this session (on the water).':'Open-Meteo wind at 10 m, session average, from the direction shown. Used for the tide/current fit and Corrected values.');}catch(e){return '';}})()+
     (()=>{try{return tlCardHtml();}catch(e){return '';}})();
-  let html=METRIC_DEFS.map(m=>(hid[m.k]||!CARD_BUILDERS[m.k])?'':CARD_BUILDERS[m.k]()).join('');
+  let html=METRIC_DEFS.map(m=>(hid[m.k]||!CARD_BUILDERS[m.k]||(!anFull()&&!AN_BASIC_KEYS.includes(m.k)))?'':CARD_BUILDERS[m.k]()).join('');   // 21 Dec: Basic = Basic metrics
   {const fx=document.getElementById('cards-fixed');if(fx)fx.innerHTML=fixedHtml;else html=fixedHtml+html;}
   document.getElementById('cards').innerHTML=html;
   try{tlCardBind();}catch(e){}
@@ -12134,6 +12138,15 @@ function buildCurveSection(){
   /* The header stays up from the moment a session loads so the template
      buttons are reachable before any curves have been pinned. */
   sec.style.display='block';
+  /* 21 Dec: stroke curves are Pro */
+  {let nb=document.getElementById('curvebasic');const full=anFull();
+   ['groupchips','tplbar','clearcurvebtn','tplfocusclose'].forEach(id=>{const el=document.getElementById(id);if(el&&!full)el.style.display='none';});
+   if(!full){const ly=sec.querySelector('.curve-layout');if(ly)ly.style.display='none';
+     if(!nb){nb=document.createElement('div');nb.id='curvebasic';nb.style.cssText='padding:14px 4px;font-size:13px;line-height:1.5;';sec.appendChild(nb);}
+     nb.innerHTML='Stroke curves, and the stroke metrics beyond pace, rate, DPS and heart rate, are part of <b>BoatRun Pro</b>. Your sessions keep all their data, so it all appears here when you upgrade.';
+     nb.style.display='';return;}
+   if(nb)nb.style.display='none';
+   {const gc=document.getElementById('groupchips');if(gc)gc.style.display='flex';}}
   const hasGroups=curveGroups.length>0;
   const layout=sec.querySelector('.curve-layout');
   if(layout)layout.style.display=hasGroups?'':'none';
@@ -13693,13 +13706,13 @@ const TBL_COLS={
 };
 function buildStrokeTable(){
   const cols=METRIC_DEFS.filter(m=>!hid[m.k]&&metricFitsSession(m.k)).map(m=>TBL_COLS[m.k]).filter(Boolean);
-  document.getElementById('sth').innerHTML=`<tr><th>#</th><th>Lap</th><th>Dist m</th><th>Time</th><th>Consist σ</th>${cols.map(c=>`<th>${c.h()}</th>`).join('')}</tr>`;
+  document.getElementById('sth').innerHTML=`<tr><th>#</th><th>Lap</th><th>Dist m</th><th>Time</th>${anFull()?'<th>Consist σ</th>':''}${cols.map(c=>`<th>${c.h()}</th>`).join('')}</tr>`;
   document.getElementById('stb').innerHTML=ST.map(s=>`<tr data-i="${s.n-1}">
     <td>${s.n}</td>
     <td style="color:rgba(160,180,255,0.7)">${s.lapNum!=null?s.lapNum:EM}</td>
     <td>${isNaN(s.dist)?EM:s.dist.toFixed(0)}</td>
     <td>${fmtTime(s.elapsed)}</td>
-    <td>${isNaN(s.consistency)||s.consistency<=0?EM:f1(s.consistency)}</td>
+    ${anFull()?`<td>${isNaN(s.consistency)||s.consistency<=0?EM:f1(s.consistency)}</td>`:''}
     ${cols.map(c=>c.cell(s)).join('')}
   </tr>`).join('');
   document.getElementById('tblcount').textContent=ST.length+' strokes';
@@ -15563,7 +15576,10 @@ async function openSharedSession(sid) {
 }
 function exportJSON() {
   if (!ST.length) { toast('No session loaded'); return; }
-  const data = { name:_lastLabel, sum:_lastSum, strokes:ST, hr:HR, laps:LAPS, gpsTrace:GPSTRACE, vidSync:(SESSIONS[activeSessionIdx]&&SESSIONS[activeSessionIdx].d&&SESSIONS[activeSessionIdx].d.vidSync)||null };
+  /* 21 Dec: Basic exports the Basic metrics only, as on the phone */
+  const _bk = ['n','ms','elapsed','rate','pace','dist','dps','watts','rest','lapNum','lat','lon','speed'];
+  const strokes = anFull() ? ST : ST.map(x => { const r = {}; _bk.forEach(k => { if (x[k] != null && !(typeof x[k] === 'number' && isNaN(x[k]))) r[k] = x[k]; }); return r; });
+  const data = { name:_lastLabel, sum:_lastSum, strokes, hr:HR, laps:LAPS, gpsTrace:GPSTRACE, vidSync:(SESSIONS[activeSessionIdx]&&SESSIONS[activeSessionIdx].d&&SESSIONS[activeSessionIdx].d.vidSync)||null };
   const json = JSON.stringify(data);
   const blob = new Blob([json], {type:'application/json'});
   const url = URL.createObjectURL(blob);
@@ -18099,7 +18115,7 @@ async function showTrendsModal(host, sq, fromSwitch) {   // 21 Nov: sq = squad c
     if (!alive()) return;
     { const rsv = ui.v === 'rs'; $('_tr_rs').style.display = rsv ? '' : 'none'; ['_tr_rate', '_tr_table', '_tr_chartbox'].forEach(id => { $(id).style.display = rsv ? 'none' : ''; }); if (rsv) { rsDraw(); return; } }
     _drv = drivers();
-    const mets = trMetrics();
+    const mets = trMetrics().filter(m => isPro() || AN_BASIC_KEYS.includes(m.k));   // 21 Dec: Basic sees the Basic metrics only
     // stroke rate box
     const rr = _drv.rate;
     if (rr && isFinite(rr.r)) {
