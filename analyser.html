@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261221_147">
+<meta name="br-build" content="Analyser_261221_148">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3306,13 +3306,32 @@ function fitReadField(dv, offset, bt, little) {
     default: return dv.getUint8(offset);
   }
 }
+/* 21 Dec: ROWING FIT DEVELOPER FIELDS. One table, copied verbatim into the Analyser (keep both copies
+   the same): the export writes these on every record, the Analyser's FIT import reads them back.
+   TODO(standard v1.0): when the common rowing FIT field set is agreed, change the names, numbers and
+   units here - a table edit, no code change. Values are float32 (baseType 0x88), scale 1.
+   pro: 0 = in Basic exports too (DPS is a Basic metric), 1 = Pro only. The app id must never change. */
+const ROW_FIT_APP_ID = [0x62, 0x6f, 0x61, 0x74, 0x72, 0x75, 0x6e, 0x2d, 0x72, 0x6f, 0x77, 0x2d, 0x66, 0x69, 0x74, 0x31];   // 'boatrun-row-fit1'
+const ROW_FIT_FIELDS = [
+    { key: 'dps',          fieldNum: 0, name: 'distance_per_stroke', units: 'm',    baseType: 0x88, scale: 1, pro: 0 },
+    { key: 'driveTime',    fieldNum: 1, name: 'drive_time',          units: 's',    baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'recoveryTime', fieldNum: 2, name: 'recovery_time',       units: 's',    baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'strokeRatio',  fieldNum: 3, name: 'stroke_ratio',        units: '',     baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'driveRatio',   fieldNum: 4, name: 'drive_ratio',         units: '%',    baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'catchSlope',   fieldNum: 5, name: 'catch_slope',         units: 'm/s3', baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'driveImpulse', fieldNum: 6, name: 'drive_impulse',       units: '',     baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'runLoss',      fieldNum: 7, name: 'recovery_run_loss',   units: '%',    baseType: 0x88, scale: 1, pro: 1 },
+    { key: 'strokeChar',   fieldNum: 8, name: 'stroke_character',    units: '%',    baseType: 0x88, scale: 1, pro: 1 },
+];
+/* Analyser side: which stroke field each one fills on import */
+const ROW_FIT_TO_AN = { dps: v => ['dps', v], driveTime: v => ['driveTimeMs', v * 1000], strokeRatio: v => ['ratio', v], catchSlope: v => ['slope', v], driveImpulse: v => ['impulse', v * 100], runLoss: v => ['rloss', v], strokeChar: v => ['schar', v] };
 function parseFIT(buf) {
   const dv=new DataView(buf);
   const headerSize=dv.getUint8(0);
   const dataSize=dv.getUint32(4, true);
   let pos=headerSize;
   const end=headerSize+dataSize;
-  const localDefs={};
+  const localDefs={}, devDesc={};
   const records=[];
   while (pos<end) {
     const rh=dv.getUint8(pos); pos+=1;
@@ -3329,7 +3348,10 @@ function parseFIT(buf) {
         fields.push([dv.getUint8(pos), dv.getUint8(pos+1), dv.getUint8(pos+2)]);
         pos+=3;
       }
-      localDefs[localId]={little, gmesg, fields};
+      /* 21 Dec: developer fields (BoatRun's rowing fields; Garmin Connect IQ data fields used to break the import) */
+      const devs=[];
+      if (rh & 0x20) { const nd=dv.getUint8(pos); pos+=1; for (let i=0;i<nd;i++) { devs.push([dv.getUint8(pos), dv.getUint8(pos+1), dv.getUint8(pos+2)]); pos+=3; } }
+      localDefs[localId]={little, gmesg, fields, devs};
       continue;
     } else if (rh & 0x80) {
       localId=(rh>>5)&0x03;
@@ -3351,9 +3373,21 @@ function parseFIT(buf) {
       }
       pos+=size;
     }
+    let row=null;
+    for (const [dnum,dsize,didx] of (d.devs||[])) {
+      const fd=devDesc[didx+':'+dnum];
+      if (fd && fitBaseSize(fd.bt)===dsize && fd.key) { const v=fitReadField(dv,pos,fd.bt,d.little); if (v!=null && isFinite(v) && !(fd.bt===0x88 && dv.getUint32(pos,d.little)===0xFFFFFFFF)) (row||(row={}))[fd.key]=v/(fd.scale||1); }
+      pos+=dsize;
+    }
+    if (d.gmesg===206) {   // field_description: match BoatRun's rowing fields by name
+      const nm=Array.isArray(rec[3])?String.fromCharCode(...rec[3].filter(c=>c>0)):'';
+      const f=ROW_FIT_FIELDS.find(q=>q.name===nm);
+      devDesc[rec[0]+':'+rec[1]]={bt:rec[2], key:f?f.key:null, scale:f?f.scale:1};
+      continue;
+    }
     if (d.gmesg===20) {
-      const lat=rec[0]!=null && rec[0]!==-2147483648 ? rec[0]*(180/2147483648) : null;
-      const lon=rec[1]!=null && rec[1]!==-2147483648 ? rec[1]*(180/2147483648) : null;
+      const lat=rec[0]!=null && rec[0]!==-2147483648 && rec[0]!==2147483647 ? rec[0]*(180/2147483648) : null;   // 21 Dec: 0x7FFFFFFF = no position
+      const lon=rec[1]!=null && rec[1]!==-2147483648 && rec[1]!==2147483647 ? rec[1]*(180/2147483648) : null;
       const ts=rec[253];
       const tMs=ts!=null ? (ts+FIT_EPOCH_OFFSET)*1000 : null;
       const hr=rec[3]!=null && rec[3]!==255 ? rec[3] : NaN;
@@ -3362,7 +3396,7 @@ function parseFIT(buf) {
       let speed=NaN;
       if (rec[73]!=null && rec[73]!==4294967295) speed=rec[73]/1000;
       else if (rec[6]!=null && rec[6]!==65535) speed=rec[6]/1000;
-      records.push({tMs, lat, lon, hr, cadence, dist, speed});
+      records.push({tMs, lat, lon, hr, cadence, dist, speed, row});
     }
   }
   return records;
@@ -3414,6 +3448,7 @@ function garminToAnalyserFmt(records, filename) {
       catchDuration:NaN, driveTimeMs:NaN, recoveryAccel:NaN, driveAccel:NaN,
       catchAccel:NaN, catchSlopeNeg:NaN,
       curve:null, curveDriveFrac:null,
+      ...(r.row ? Object.fromEntries(Object.keys(r.row).filter(k=>ROW_FIT_TO_AN[k]).map(k=>ROW_FIT_TO_AN[k](r.row[k]))) : {}),   // 21 Dec: BoatRun rowing fields from the FIT
     };
   });
   const hr=records.filter(r=>r.hr>0).map(r=>({ts:new Date(r.tMs).toISOString(), bpm:r.hr}));
