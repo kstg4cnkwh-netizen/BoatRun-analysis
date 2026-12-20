@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261219_145">
+<meta name="br-build" content="Analyser_261221_146">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9076,6 +9076,7 @@ const C2L = {
   async api(path) {
     let a = await this._access(false), x = await this._post('/api', { access_token: a, path });
     if (x.status === 401) { a = await this._access(true); x = await this._post('/api', { access_token: a, path }); }
+    if (x.status === 403) { this.signOut(); throw new Error('Reconnect your Concept2 Logbook so BoatRun can read it: tap Connect Concept2 Logbook.'); }   /* 21 Dec: Concept2 now answers 403 (was 404) when the link lacks the permission */
     if (!x.ok) throw new Error((x.d && x.d.message) || ('Concept2 error ' + x.status));
     return x.d;
   },
