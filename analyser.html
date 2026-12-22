@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261221_148">
+<meta name="br-build" content="Analyser_261222_149">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3710,10 +3710,11 @@ function cleanSessLabel(label, d) {
   if (t && !isNaN(t)) return t.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return L || 'Session';
 }
-function addSessionFromData(d, label, replace, fileId, squadCode, notOwn) {
+function addSessionFromData(d, label, replace, fileId, squadCode, notOwn, sqId) {
   try { ergFixAnalyserData(d); } catch (e) { console.warn('ergFix', e); }
   if (fileId && !squadCode) trNoteSession(d, fileId);
   try { label = cleanSessLabel(label, d); } catch (e) {}
+  const _sqDef = label; { const _a = squadCode && sqId ? anSqAlias(squadCode, sqId) : ''; if (_a) label = _a; }   /* 22 Dec: renamed on this device */
   if (fileId && d && d.vidSync && Object.keys(d.vidSync).length) markSessHasVideo(fileId);
   if (!replace && SESSIONS.length) {
     const curErg = !!(SESSIONS[0].d.sum && SESSIONS[0].d.sum.session_mode === 'erg');
@@ -3725,7 +3726,7 @@ function addSessionFromData(d, label, replace, fileId, squadCode, notOwn) {
   }
   if (replace) { SESSIONS=[]; curveGroups=[]; activeSessionIdx=-1; }
   const idx=SESSIONS.length;
-  SESSIONS.push({label, d, fileId: fileId||null, squadCode: squadCode || d.squadCode || null, cv: !!(squadCode || notOwn)});   // 21 Dec: cv = someone else's session, opened as coach
+  SESSIONS.push({label, d, fileId: fileId||null, squadCode: squadCode || d.squadCode || null, cv: !!(squadCode || notOwn), _sqId: sqId || null, _sqDef});   // 21 Dec: cv = someone else's session, opened as coach
   /* Personal bests only come from the user's own sessions on Drive - never
      squad, coach or opened-from-file sessions. */
   if (fileId && !squadCode && !notOwn) updateRecords(recordsTrace(d), label, d.sum&&d.sum.start_time, fileId, (d.sum&&d.sum.session_mode==='erg')?'erg':'water', recBoatLblF(d.sum,fileId));
@@ -8344,7 +8345,7 @@ async function showAddComparePicker() {
                     const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                     const btn = document.createElement('button');
                     btn.style.cssText = 'display:block;width:100%;background:var(--s2);border:1px solid var(--border);border-radius:6px;padding:10px 12px;text-align:left;cursor:pointer;color:var(--text);font-size:12px;line-height:1.6;margin-bottom:6px;font-family:inherit;';
-                    btn.innerHTML = '<span style="color:var(--b);font-weight:700;">' + (m.rower || 'Rower') + '</span>  ' + dateStr +
+                    btn.innerHTML = '<span style="color:var(--b);font-weight:700;">' + _secEsc(anSqNm(code, m.id, m.rower)) + '</span>  ' + dateStr +
                         '<br><span style="color:var(--muted);">' + (m.dist ? m.dist + 'm' : '\u2014') + (m.dur ? '  ' + Math.floor(m.dur / 60) + ' min' : '') + (m.name ? '  \u00b7 ' + m.name : '') + '</span>';
                     btn.onclick = async () => {
                         if (btn.dataset.added) return;
@@ -8356,7 +8357,7 @@ async function showAddComparePicker() {
                             if (!session) throw new Error('Not found');
                             applySessionUnits(session);
                             const label = (m.rower || 'Rower') + '_' + d.toLocaleDateString() + '_' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                            addSessionFromData(sessionToAnalyserFmt(session), label, false, null, code);
+                            addSessionFromData(sessionToAnalyserFmt(session), label, false, null, code, false, m.id);
                             btn.dataset.added = '1';
                             btn.innerHTML += ' <span style="color:var(--b);">\u2713 added</span>';
                             btn.style.opacity = '1'; btn.style.pointerEvents = '';
@@ -8565,7 +8566,7 @@ function showSquadPicker(code, metas, desc) {
         row.style.cssText = 'display:flex;align-items:center;gap:6px;';
         const btn = document.createElement('button');
         btn.style.cssText = 'background:var(--s2);border:1px solid var(--border);border-radius:6px;padding:10px 12px;text-align:left;cursor:pointer;color:var(--text);font-size:12px;line-height:1.6;flex:1;min-width:0;font-family:inherit;';
-        btn.innerHTML = '<span style="color:var(--b);font-weight:700">' + (m.rower || 'Rower') + '</span>  ' + dateStr +
+        btn.innerHTML = '<span style="color:var(--b);font-weight:700">' + _secEsc(anSqNm(code, m.id, m.rower)) + '</span>  ' + dateStr +
             '<br><span style="color:var(--muted)">' + (m.dist ? m.dist + 'm' : '—') + (m.dur ? '  ' + Math.floor(m.dur / 60) + ' min' : '') + (m.name ? '  · ' + m.name : '') + '</span>';
         btn.onclick = async () => {
             overlay.remove();
@@ -8578,7 +8579,7 @@ function showSquadPicker(code, metas, desc) {
                 applySessionUnits(session);
                 const _sd = new Date(m.t);
                 const label = (m.rower || 'Rower') + '_' + _sd.toLocaleDateString() + '_' + _sd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                addSessionFromData(sessionToAnalyserFmt(session), label, true, null, code);
+                addSessionFromData(sessionToAnalyserFmt(session), label, true, null, code, false, m.id);
             } catch (e) { toast('Load failed: ' + e.message); }
         };
         const del = document.createElement('button');
@@ -8665,6 +8666,19 @@ function csName(name,squad,erg,start){
   const h=new Date(start).getHours();
   return (squad?squad+' ':'')+(h<11?'morning':h<16?'midday':'evening')+' '+(erg?'erg':'row');
 }
+/* 22 Dec: a squad session can be renamed on this device only. The rower's own copy keeps its name. */
+const AN_SQ_ALIAS='br_sq_alias';
+function anSqAliases(){try{return JSON.parse(localStorage.getItem(AN_SQ_ALIAS)||'{}')||{};}catch(e){return {};}}
+function anSqAlias(code,id){return (code&&id)?(anSqAliases()[String(code).toUpperCase()+'|'+id]||''):'';}
+function anSqSetAlias(code,id,name){const a=anSqAliases(),k=String(code).toUpperCase()+'|'+id;if(name)a[k]=String(name).slice(0,80);else delete a[k];try{localStorage.setItem(AN_SQ_ALIAS,JSON.stringify(a));}catch(e){}}
+function anSqAsk(code,id,cur){
+  const nn=prompt('Name on this device only.\nThe rower\u2019s own session keeps its name. Leave empty for the usual name.',cur||'');
+  if(nn===null)return null;
+  anSqSetAlias(code,id,nn.trim());toast(nn.trim()?'Renamed on this device':'Usual name put back');
+  return nn.trim();
+}
+/* the rower's name, after the new name when there is one */
+function anSqNm(code,id,rower){const a=anSqAlias(code,id);return a?a+' \u00b7 '+(rower||'Rower'):(rower||'Rower');}
 function csFileName(file){
   const iv=file.intervals||{},erg=file.venue?file.venue==='erg':Object.keys(iv).some(k=>iv[k]&&iv[k].mode==='erg');
   return csName(file.sessName,file.squadDesc||file.squadCode,erg,file.start);
@@ -9510,7 +9524,7 @@ async function coachOpenAthlete(file,r,replace){
   const session=await coachFetchAthlete(file,r);
   applySessionUnits(session);
   const label=(r.name||'Rower')+' '+new Date(r.start||file.end||Date.now()).toLocaleDateString();
-  addSessionFromData(sessionToAnalyserFmt(session),label,replace,null,file.squadCode);
+  addSessionFromData(sessionToAnalyserFmt(session),label,replace,null,file.squadCode,false,r.sessId||null);
 }
 async function coachOpenAll(file,btn){
   const roster=(file.roster||[]);
@@ -10282,6 +10296,8 @@ function _anaNoteModal(initial){
 function renameCurrentSession() {
   if (activeSessionIdx<0||activeSessionIdx>=SESSIONS.length) return;
   const sess=SESSIONS[activeSessionIdx];
+  /* 22 Dec: someone else's squad session is renamed on this device only */
+  if(sess.squadCode&&sess._sqId&&!sess.fileId){const n2=anSqAsk(sess.squadCode,sess._sqId,anSqAlias(sess.squadCode,sess._sqId)||sess.label);if(n2===null)return;sess.label=n2||sess._sqDef||sess.label;buildMeta(sess.label,_lastSum);renderSessionTabs();return;}
   const nn=prompt('Session name:',sess.label);
   if (nn===null||!nn.trim()) return;
   const newLabel=nn.trim();
@@ -15279,7 +15295,10 @@ async function showStartup(){
         vc.innerHTML='<div class="asc-venue '+(erg?'erg':'water')+(bt?' boat':'')+'">'+(bt?_secEsc(bt):(erg?VEN_SVG.erg:VEN_SVG.water))+'</div>';
         btn.appendChild(vc);
         const nm=document.createElement('div');nm.className='asc-name';nm.style.cssText='font-weight:700;font-size:.85rem;color:var(--text);margin-bottom:2px;';
-        nm.textContent=((m&&m.rower)||(r&&r.name)||'Rower')+(m&&m.name?' \u00b7 '+m.name:'');btn.appendChild(nm);
+        const _nmTxt=()=>(m?anSqNm(code,m.id,m.rower||(r&&r.name)):((r&&r.name)||'Rower'))+(m&&m.name?' \u00b7 '+m.name:'');
+        nm.textContent=_nmTxt();btn.appendChild(nm);
+        /* 22 Dec: rename on this device only */
+        if(m&&!(_myUid&&m.uid===_myUid)){const rb=document.createElement('button');rb.type='button';rb.textContent='\u270e';rb.title='Rename on this device';rb.setAttribute('aria-label','Rename on this device');rb.style.cssText='border:0;background:none;color:var(--b);font-size:14px;cursor:pointer;padding:0 0 0 6px;';rb.onclick=e=>{e.stopPropagation();if(anSqAsk(code,m.id,anSqAlias(code,m.id))!==null){nm.textContent=_nmTxt();nm.appendChild(rb);}};nm.appendChild(rb);}
         const dd=document.createElement('div');dd.className='asc-date';
         dd.innerHTML='<span>'+(ts?(r?'':new Date(ts).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+' ')+new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'
           +(r?(m?'':'<span style="color:var(--muted);">not sent</span>'):'<span class="asc-badge">Squad</span>'+sqBadge(code));
@@ -16474,7 +16493,7 @@ function acSquadPicker(code,metas){
       const was=loaded.has(m.id);
       h+='<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer;opacity:'+(was?.5:1)+';">'
         +'<input type="checkbox" data-id="'+_secEsc(m.id)+'" data-d="'+di+'"'+(was?' disabled':'')+'>'
-        +'<b>'+_secEsc(m.rower||'Rower')+'</b><span>'+tm(m._t)+'</span>'
+        +'<b>'+_secEsc(anSqNm(code,m.id,m.rower))+'</b><span>'+tm(m._t)+'</span>'
         +'<span style="color:var(--muted);">'+(m.dist?m.dist+' m':'')+(m.dur?' \u00b7 '+Math.floor(m.dur/60)+' min':'')+(m.name?' \u00b7 '+_secEsc(m.name):'')+(was?' \u00b7 loaded':'')+'</span></label>';
     });
   });
@@ -16501,7 +16520,7 @@ function acSquadPicker(code,metas){
         const session=await r.json();if(!session)throw new Error('not found');
         applySessionUnits(session);
         const before=SESSIONS.length;
-        addSessionFromData(sessionToAnalyserFmt(session),(m.rower||'Rower')+' '+tm(m._t),false,null,code);
+        addSessionFromData(sessionToAnalyserFmt(session),(m.rower||'Rower')+' '+tm(m._t),false,null,code,false,m.id);
         if(SESSIONS.length>before){SESSIONS[SESSIONS.length-1]._sqId=m.id;n++;}
       }catch(e){toast((m.rower||'Rower')+': '+e.message);}
     }
@@ -21679,12 +21698,13 @@ async function szSqResRender(){
     const d=new Date(m._t).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
     if(d!==last){h+='<div style="font-size:12px;font-weight:800;margin:10px 0 4px;">'+d+'</div>';last=d;}
     h+='<div class="sqres-row" data-id="'+_secEsc(m.id)+'" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;cursor:pointer;font-size:13px;">'
-      +'<b>'+_secEsc(m.rower||'Rower')+'</b><span>'+tm(m._t)+'</span><span style="color:var(--muted);">'+(m.dist?m.dist+' m':'')+(m.dur?' · '+Math.floor(m.dur/60)+' min':'')+(m.name?' · '+_secEsc(m.name):'')+'</span></div>';
+      +'<b>'+_secEsc(anSqNm(code,m.id,m.rower))+'</b><button type="button" class="sqres-ren" data-id="'+_secEsc(m.id)+'" title="Rename on this device" aria-label="Rename on this device" style="border:0;background:none;color:var(--b);font-size:15px;cursor:pointer;padding:0 4px;">\u270e</button><span>'+tm(m._t)+'</span><span style="color:var(--muted);">'+(m.dist?m.dist+' m':'')+(m.dur?' · '+Math.floor(m.dur/60)+' min':'')+(m.name?' · '+_secEsc(m.name):'')+'</span></div>';
   });
   if(!L.length)h+='<div style="font-size:13px;color:var(--muted);margin-top:8px;">'+(q?'No sessions match.':'No sessions in this squad yet.')+'</div>';
   el.innerHTML=h;
   const qi=el.querySelector('#sqres-q');if(qi){qi.oninput=()=>{const p=qi.selectionStart;szSqResRender().then(()=>{const n=document.getElementById('sqres-q');if(n){n.focus();try{n.setSelectionRange(p,p);}catch(e){}}});};}
   const rf=el.querySelector('#sqres-rf');if(rf)rf.onclick=()=>{_sqResCache={code:null,list:null};szSqResRender();};
+  el.querySelectorAll('.sqres-ren').forEach(b=>{b.onclick=e=>{e.stopPropagation();if(anSqAsk(code,b.dataset.id,anSqAlias(code,b.dataset.id))!==null)szSqResRender();};});   // 22 Dec
   el.querySelectorAll('.sqres-row').forEach(r=>{r.onclick=()=>{const m=_sqResCache.list.find(x=>x.id===r.dataset.id);if(!m)return;sqOpenSession(code,m.id,{approxTs:m._t,rower:m.rower},r);};});
 }
 function renderStartupCalendar(){
@@ -22725,7 +22745,7 @@ async function enterSquadCalendar(forcePrompt){
   _ciPersonal=CAL_ITEMS;
   _sqStore={code,desc:desc||'',workouts:Array.isArray(plan.workouts)?plan.workouts:[],days:(plan.days&&typeof plan.days==='object')?plan.days:{},items:(plan.items&&typeof plan.items==='object'&&!Array.isArray(plan.items))?plan.items:{}};
   _wktCtx=code;WORKOUTS_DB=_sqStore.workouts;WKT_PLAN=_sqStore.days;CAL_ITEMS=_sqStore.items;
-  _calFiles=(metas||[]).map(m=>({f:{id:m.id,name:''},p:{approxTs:m.t||parseInt(m.id,10)||0,distM:m.dist||null,durS:m.dur||null,name:(m.rower||'Rower')+(m.name?' · '+m.name:''),erg:false,favourite:false,workout:null,rower:m.rower||'Rower'}}));
+  _calFiles=(metas||[]).map(m=>({f:{id:m.id,name:''},p:{approxTs:m.t||parseInt(m.id,10)||0,distM:m.dist||null,durS:m.dur||null,name:anSqNm(code,m.id,m.rower)+(m.name?' · '+m.name:''),erg:false,favourite:false,workout:null,rower:m.rower||'Rower'}}));
   _calOpen=(f,p,el)=>sqOpenSession(code,f.id,p,el);
   _calSel=null;window._calAnchor=null;_calMonthOff=0;
   renderStartupCalendar();
@@ -22751,7 +22771,7 @@ async function sqOpenSession(code,id,p,el){
     const sd=new Date(p.approxTs||Date.now());
     const label=(p.rower||'Rower')+'_'+sd.toLocaleDateString()+'_'+sd.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
     leaveSquadCalendar(true);
-    addSessionFromData(sessionToAnalyserFmt(session),label,true,null,code);
+    addSessionFromData(sessionToAnalyserFmt(session),label,true,null,code,false,id);
   }catch(e){toast('Load failed: '+e.message);if(el){el.style.opacity='';el.style.pointerEvents='';}}
 }
 /* Member: copy a squad workout into your own list (re-importing updates it)
