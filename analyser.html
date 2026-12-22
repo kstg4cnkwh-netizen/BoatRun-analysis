@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261222_149">
+<meta name="br-build" content="Analyser_261222_150">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17592,6 +17592,13 @@ function ergExclSet(t, on) {
 /* 16 Dec: Logbook comments come with commas as &#44; - show them as text */
 function ergLabTxt(l) { return String(l || '').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&'); }
 function ergEnvOf(S) { return (S => { const m = new Map(); S.forEach(e => ergPcPts(e).forEach(([t, w, r, l]) => { const c = m.get(t); if (!c || w > c[0]) m.set(t, [w, e, r, l]); })); const o = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => [t, v[0], v[1], v[2], v[3]]); for (let i = o.length - 2; i >= 0; i--) if (o[i][1] < o[i + 1][1]) o[i] = [o[i][0]].concat(o[i + 1].slice(1)); return o; })(S); }
+/* 22 Dec: the curve with each session's best at the marked times put in too, then filled back
+   the same way. The dots, the table and the line all come from this, so the dots sit on the line:
+   a 3 min piece at 450 W means you held at least 450 W for 2 min, even when that session's own
+   2 min best was lower or it has no strokes (Concept2 Logbook pieces). */
+function ergEnvPd(S) { const m = new Map(); S.forEach(e => { ergPcPts(e).forEach(([t, w, r, l]) => { const c = m.get(t); if (!c || w > c[0]) m.set(t, [w, e, r, l]); }); ERG_PD_T.forEach(D => { const v = e.pd && e.pd[D]; if (!v) return; const c = m.get(D); if (!c || v[0] >= c[0]) m.set(D, [v[0], e, v[1], v[2]]); }); });
+  const o = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => [t, v[0], v[1], v[2], v[3]]); for (let i = o.length - 2; i >= 0; i--) if (o[i][1] < o[i + 1][1]) o[i] = [o[i][0]].concat(o[i + 1].slice(1)); return o; }
+function ergBestAt(C) { const b = {}; ERG_PD_T.forEach(D => { const p = C.find(q => q[0] >= D); if (!p) return; const e = p[2], v = e && e.pd && e.pd[D]; b[D] = { v: v && v[0] === p[1] ? v : [p[1], p[3] != null ? p[3] : null, p[4] != null ? p[4] : null, null], e }; }); return b; }
 function ergPdDraw(host, all, rg, ui) {
   const XL = all.filter(e => e && e.pd && e.t && ergExcl(e.t)).sort((a, b) => b.t - a.t);   // 16 Dec: left out
   const E = all.filter(e => e && e.pd && e.t && !ergExcl(e.t)).sort((a, b) => a.t - b.t);
@@ -17602,13 +17609,13 @@ function ergPdDraw(host, all, rg, ui) {
   const P = E.filter(e => e.t >= rg[0] && e.t < rg[1]);
   /* 15 Dec: a season picked: the season before it, for comparison */
   const sm = /^S(\d{4})$/.exec(ui.p || ''), prevL = sm ? trSeasonLbl(+sm[1] - 1) : null, prev = {};
-  if (sm) { const a = trSeasonStart(+sm[1] - 1); E.filter(e => e.t >= a && e.t < rg[0]).forEach(e => ERG_PD_T.forEach(D => { const v = e.pd[D]; if (v && (!prev[D] || v[0] > prev[D])) prev[D] = v[0]; })); }
-  const best = {}; P.forEach(e => ERG_PD_T.forEach(D => { const v = e.pd[D]; if (v && (!best[D] || v[0] > best[D].v[0])) best[D] = { v, e }; }));
+  if (sm) { const a = trSeasonStart(+sm[1] - 1), pb = ergBestAt(ergEnvPd(E.filter(e => e.t >= a && e.t < rg[0]))); Object.keys(pb).forEach(D => { prev[D] = pb[D].v[0]; }); }   /* 22 Dec: same curve as the line */
+  const best = ergBestAt(ergEnvPd(P));
   const Ds = ERG_PD_T.filter(D => best[D]);
   if (!Ds.length) { host.innerHTML = '<div style="padding:30px 10px;text-align:center;font-size:13px;">No erg sessions in this period.</div>'; return; }
   const sel = P.find(e => e.t === ui.s) || null;
   /* 16 Dec: your 2k in this period (the first step of the curve past 2000 m), as Paul's law is drawn from it */
-  const C0 = ergEnvOf(P), at2k = C => C.find(p => p[0] * 500 / ergW2Pace(p[1]) >= 1990) || null   /* 16 Dec: 1990, as rounded watts put a 2000 m piece a metre or two short and the next, slower one was taken */, p2k = at2k(C0);
+  const C0 = ergEnvPd(P), at2k = C => C.find(p => p[0] * 500 / ergW2Pace(p[1]) >= 1990) || null   /* 16 Dec: 1990, as rounded watts put a 2000 m piece a metre or two short and the next, slower one was taken */, p2k = at2k(C0);
   /* fit watts ~ time^k over 1 to 30 min; compare with Paul's law */
   const F = Ds.filter(D => D >= 60 && D <= 1800);
   let fit = null;
@@ -17638,7 +17645,7 @@ function ergPdDraw(host, all, rg, ui) {
   /* 16 Dec: the date opens that session (Concept2 pieces without strokes have no session) */
   const whenA = e => (window._ergFileOf && window._ergFileOf(e)) ? '<a href="#" data-pdo="' + e.t + '" style="color:#1a5276;font-weight:700;text-decoration:underline;">' + dS(e.t) + '</a>' : dS(e.t);
   /* 16 Dec: a 2k row, in time order: Paul's law is drawn from it */
-  let did2k = !p2k; const row2k = () => { did2k = true; const w = Math.round(p2k[1]), pc = ergW2Pace(w), p0 = sm ? at2k(ergEnvOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0]))) : null, s2 = sel ? at2k(ergPcPts(sel)) : null;
+  let did2k = !p2k; const row2k = () => { did2k = true; const w = Math.round(p2k[1]), pc = ergW2Pace(w), p0 = sm ? at2k(ergEnvPd(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0]))) : null, s2 = sel ? at2k(ergPcPts(sel)) : null;
     tb += '<tr style="border-top:1px solid var(--border);background:var(--s2);"><td style="' + td + 'text-align:left;font-weight:800;">2k <span style="font-weight:600;">' + fmtTime(Math.round(4 * pc)) + '</span></td><td style="' + td + 'font-weight:800;">' + w + ' W</td><td style="' + td + '">' + fmtPace(pc) + '</td><td style="' + td + '">' + (p2k[3] != null ? (+p2k[3]).toFixed(1) : '—') + '</td><td style="' + td + '">' + (p2k[4] != null ? (+p2k[4]).toFixed(2) + ' m' : '—') + '</td><td style="' + td + '">—</td>'
       + (fit ? '<td style="' + td + 'font-weight:700;">Paul\u2019s base</td>' : '')
       + (Object.keys(prev).length ? '<td style="' + td + '">' + (p0 ? Math.round(p0[1]) + ' W <span style="font-weight:700;color:' + (w >= p0[1] ? '#27ae60' : '#E53935') + ';">' + (w >= p0[1] ? '+' : '') + Math.round((w / p0[1] - 1) * 100) + '%</span>' : '—') + '</td>' : '')
@@ -17690,7 +17697,7 @@ function ergPdDraw(host, all, rg, ui) {
   /* 15 Dec: full curves, not just the marked times. Best = the highest of the period's
      sessions at every step, out to the longest session; the season before the same way. */
   /* each point keeps the session it came from ([s, W, session]), for the hover box */
-  const envOf = ergEnvOf;   // 16 Dec: now a shared function
+  const envOf = ergEnvPd;   // 16 Dec: now a shared function; 22 Dec: with the marked times in
   const bestC = envOf(P), prevC = ui.p !== 'All' ? envOf(E) : []   /* 16 Dec: grey = your all-time PB curve, for any period but All */, selC = sel ? ergPcPts(sel) : [];
   const tMax = Math.max(ERG_PD_T[2], ...bestC.map(p => p[0]), ...selC.map(p => p[0]));
   const vals = bestC.map(p => p[1]).concat(prevC.filter(p => p[0] <= tMax).map(p => p[1]), selC.map(p => p[1]), Ds.map(D => best[D].v[0]));
@@ -17732,7 +17739,7 @@ function ergPdDraw(host, all, rg, ui) {
   /* 16 Dec: a season picked: last season's 2k too (hollow diamond, label to the right) */
   /* 16 Dec: in a session's own power curve the season 2k markers only show if the session was a 2k */
   const show2k = !ui.compact || !!(sel && sel.dist >= 1990 && sel.dist <= 2010);
-  if (sm && show2k) { const s2k = at2k(ergEnvOf(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])));
+  if (sm && show2k) { const s2k = at2k(ergEnvPd(E.filter(e => e.t >= trSeasonStart(+sm[1] - 1) && e.t < rg[0])));
     if (s2k && s2k[0] <= tMax) { const X = sx(s2k[0]), Y = sy(s2k[1]); x.fillStyle = '#fff'; x.strokeStyle = '#6c3483'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X, Y - 7); x.lineTo(X + 7, Y); x.lineTo(X, Y + 7); x.lineTo(X - 7, Y); x.closePath(); x.fill(); x.stroke();
       const tx = prevL + ' 2k ' + fmtTime(Math.round(4 * ergW2Pace(s2k[1]))); x.font = 'bold 11px -apple-system,sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left'; const tw = x.measureText(tx).width + 8, bx = X + 11 + tw > L + pw ? X - 11 - tw : X + 11;
       x.fillStyle = '#6c3483'; x.fillRect(bx, Y - 8, tw, 16); x.fillStyle = '#fff'; x.fillText(tx, bx + 4, Y); } }
@@ -23698,7 +23705,7 @@ function ergSessPcDraw(host, all, sel) {
   const E = all.filter(e => e && e.pd && e.t && (e === sel || !ergExcl(e.t))), P = E.filter(e => e.t >= rg[0] && e.t < rg[1]);
   const lblOf = c => c === 'S' ? 'Season ' + trSeasonLbl(y) : c === 'All' ? 'All-time' : c === 'none' ? 'None' : { '3M': '3 months', '6M': '6 months', '1Y': '1 year' }[c];
   const L = lblOf(cmp), on = cmp !== 'none' && P.length;
-  const best = {}; if (on) P.forEach(e => ERG_PD_T.forEach(D => { const v = e.pd[D]; if (v && (!best[D] || v[0] > best[D].v[0])) best[D] = { v, e }; }));
+  const best = on ? ergBestAt(ergEnvPd(P)) : {};   /* 22 Dec: same curve as the red line, so the dots sit on it */
   const Ds = ERG_PD_T.filter(D => sel.pd[D] || best[D]);
   const dS = t => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' });
   const whenA = e => (e !== sel && window._ergFileOf && window._ergFileOf(e)) ? '<a href="#" data-pdo="' + e.t + '" style="color:#1a5276;font-weight:700;text-decoration:underline;">' + dS(e.t) + '</a>' : (e === sel ? 'this one' : dS(e.t));
@@ -23729,7 +23736,7 @@ function ergSessPcDraw(host, all, sel) {
   cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   const cs = getComputedStyle(document.body), txc = cs.getPropertyValue('--text') || '#222', bd = cs.getPropertyValue('--border') || '#ccc';
   const Lm = 50, Rr = 16, T = 12, B = 28, pw = W - Lm - Rr, ph = H - T - B;
-  const selC = ergPcPts(sel), bestC = on ? ergEnvOf(P) : [];
+  const selC = ergPcPts(sel), bestC = on ? ergEnvPd(P) : [];
   if (!selC.length && !bestC.length) return;
   const tMax = Math.max(ERG_PD_T[2], ...selC.map(p => p[0]), ...bestC.map(p => p[0]));
   const vals = selC.map(p => p[1]).concat(bestC.filter(p => p[0] <= tMax).map(p => p[1]));
