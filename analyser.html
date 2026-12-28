@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261228_151">
+<meta name="br-build" content="Analyser_261228_152">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20237,9 +20237,9 @@ function calItemEditor(day,type,id,onDone){
         +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Last day (for an event over several days, e.g. a regatta)</label>'
         +'<div style="display:flex;gap:8px;align-items:flex-start;"><input id="ci-end" type="date" min="'+tlAddDays(day,1)+'" max="'+tlAddDays(day,CI_SPAN_MAX-1)+'" style="'+IN+'flex:1;"><button id="ci-end-clr" type="button" style="flex-shrink:0;padding:10px 14px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">One day</button></div>'
         +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Race (Training load plans towards the next A race)</label>'
+        +'<select id="ci-race" style="'+IN+'"><option value="">Not a race</option><option value="A">A race - the one to peak for</option><option value="B">B race - important</option><option value="C">C race - training race</option></select>'
         +'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Website (optional, e.g. the regatta page)</label>'
         +'<input id="ci-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="500" placeholder="https://" style="'+IN+'">'
-        +'<select id="ci-race" style="'+IN+'"><option value="">Not a race</option><option value="A">A race - the one to peak for</option><option value="B">B race - important</option><option value="C">C race - training race</option></select>'
        :'<textarea id="ci-text" rows="4" maxlength="1000" placeholder="'+(oth?'Other workout (e.g. Gym, 10 km run, Bike 45 min)':'Note')+'" style="'+IN+'resize:vertical;"></textarea>')
     +(oth?'<label style="display:block;font-size:12px;opacity:.75;margin-bottom:4px;">Training load: minutes and effort (1 easy - 10 flat out), or your watch\'s load number</label>'
         +'<div style="display:flex;gap:8px;"><input id="ci-min" type="number" min="0" max="900" placeholder="Minutes" style="'+IN+'flex:1;min-width:0;"><select id="ci-rpe" style="'+IN+'flex:1;min-width:0;"><option value="">Effort</option>'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<option value="'+n+'">'+n+'</option>').join('')+'</select><input id="ci-load" type="number" min="0" max="3000" placeholder="or load" style="'+IN+'flex:1;min-width:0;"></div>':'')
