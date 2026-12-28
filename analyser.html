@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261222_150">
+<meta name="br-build" content="Analyser_261228_151">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9542,6 +9542,271 @@ async function coachOpenAll(file,btn){
   document.getElementById('_coach_view')?.remove();
   toast(n+' session'+(n===1?'':'s')+' opened'+(fail?(' \u00b7 '+fail+' unavailable'):''));
 }
+/* 28 Dec: ATHLETE COMPARE. One squad session, every athlete over the same piece
+   (a rep, all work, or a clock-time window): mean stroke curve per athlete and a
+   table of time, distance, pace, rate, HR, DPS and watts. This block is the same
+   in Metrics and the Analyser, so both show the same numbers. It reads the
+   session JSON each rower sent to the squad. */
+const ACMP_COLS = ['#0a84ff','#e67e22','#27ae60','#e74c3c','#8e44ad','#16a085','#d81b60','#f1c40f','#5d6d7e','#00838f','#6d4c41','#3949ab'];
+const ACMP_ERG_PTS = 60, AC_WATER_PTS = 80;
+function acmpIsErg(s) { return !!s && s.sessionMode === 'erg'; }
+function acmpIsRow(x) { return !!x && x.rate != null && !isNaN(x.rate) && x.rate > 10 && x.rate < 60; }
+function acmpMean(a) { const v = a.filter(x => x != null && !isNaN(x) && x > 0); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; }
+function acmpIsWork(l) { const t = String((l && l.type) || 'work').toLowerCase(); return t !== 'rest' && t !== 'warmup' && t !== 'cooldown'; }
+/* The pieces in one session. Workout steps if the rower ran a workout, else laps.
+   Each piece knows its strokes and its clock-time span. */
+function acmpPieces(s) {
+  const st = (s && s.strokes) || [], erg = acmpIsErg(s);
+  const wl = Array.isArray(s && s.workoutLapMetrics) && s.workoutLapMetrics.length ? s.workoutLapMetrics : null;
+  const laps = wl || (Array.isArray(s && s.laps) ? s.laps : []);
+  if (!laps.length) return [];
+  const t0 = +s.startTime || (st[0] && st[0].t) || 0;
+  let groups;
+  if (erg) {
+    /* PM5 strokes carry the interval number: the k-th work group is the k-th work rep */
+    const work = st.filter(x => !x.rest), byN = [], seen = {};
+    if (wl && work.some(x => x.intervalN != null)) {
+      work.forEach(x => { const k = String(x.intervalN); if (!(k in seen)) { seen[k] = byN.length; byN.push([]); } byN[seen[k]].push(x); });
+    }
+    let w = 0;
+    groups = laps.map(l => {
+      if (byN.length && acmpIsWork(l)) return byN[w++] || [];
+      const a = +l.startT || 0, b = a + (+l.time || 0);
+      return st.filter(x => x.elapsed != null && x.elapsed > a && x.elapsed <= b + 0.5 && (acmpIsWork(l) ? !x.rest : true));
+    });
+  } else {
+    /* on the water, by distance: the lap clock drifts from the stroke timestamps */
+    const hasD = laps.every(l => l.startD != null);
+    let cum = (st[0] && st[0].dist) || 0;
+    const rng = laps.map(l => { const a = hasD ? +l.startD : cum; const b = a + (+l.dist || 0); cum = b; return [a, b]; });
+    groups = laps.map(() => []);
+    st.forEach(x => { const d = x.dist || 0; let i = rng.findIndex(r => d > r[0] && d <= r[1] + 1); if (i < 0) return; groups[i].push(x); });
+  }
+  let wn = 0, ln = 0;
+  return laps.map((l, i) => {
+    const g = groups[i] || [], work = acmpIsWork(l);
+    const ta = g.length ? g[0].t : (t0 + (+l.startT || 0) * 1000), tb = g.length ? g[g.length - 1].t : ta + (+l.time || 0) * 1000;
+    return { idx: i, work, rest: !work, label: wl ? (work ? 'Rep ' + (++wn) : String(l.type || 'rest').toLowerCase()) : 'Lap ' + (++ln),
+      key: wl ? (work ? 'R' + wn : null) : 'L' + ln, time: +l.time || 0, dist: +l.dist || 0, a: ta, b: tb, strokes: g };
+  });
+}
+/* Every piece key on offer across the athletes, in order (Rep 1, Rep 2 ... or Lap 1 ...) */
+function acmpPieceKeys(list) {
+  const out = []; list.forEach(e => acmpPieces(e.s).forEach(p => { if (p.key && !out.some(o => o.key === p.key)) out.push({ key: p.key, label: p.label }); }));
+  const n = k => parseInt(k.slice(1)); return out.sort((a, b) => (a.key[0] === b.key[0] ? n(a.key) - n(b.key) : (a.key[0] < b.key[0] ? 1 : -1)));
+}
+/* The strokes and span for one athlete. sel = {mode:'piece', key} | {mode:'work'} | {mode:'win', a, b} (ms) */
+function acmpSlice(s, sel) {
+  const st = (s && s.strokes) || [];
+  if (sel.mode === 'win') {
+    const g = st.filter(x => x.t >= sel.a && x.t <= sel.b && !x.rest);
+    return { strokes: g, a: sel.a, b: sel.b, time: null, dist: null };
+  }
+  const P = acmpPieces(s).filter(p => sel.mode === 'work' ? p.work : p.key === sel.key);
+  if (!P.length) return null;
+  const g = [].concat(...P.map(p => p.strokes));
+  return { strokes: g, a: P[0].a, b: P[P.length - 1].b, time: P.reduce((t, p) => t + p.time, 0), dist: P.reduce((d, p) => d + p.dist, 0) };
+}
+function acmpHr(s, g, a, b) {
+  const h = ((s && s.hrTrace) || []).filter(x => x && x.t >= a && x.t <= b && x.hr > 30 && x.hr < 230).map(x => x.hr);
+  const v = h.length ? h : g.map(x => x.hr).filter(x => x > 30 && x < 230);
+  return v.length ? { avg: v.reduce((p, q) => p + q, 0) / v.length, max: Math.max(...v) } : { avg: null, max: null };
+}
+function acmpStats(s, sl) {
+  const g = sl.strokes, R = g.filter(acmpIsRow), erg = acmpIsErg(s);
+  let time = sl.time, dist = sl.dist;
+  if (time == null || !(time > 0) || dist == null || !(dist > 0)) {
+    /* time window: add up stroke to stroke, skipping gaps over 10 s, so a rest inside the window doesn't count */
+    time = 0; dist = 0;
+    for (let i = 1; i < g.length; i++) {
+      const dt = (erg && g[i].elapsed != null && g[i - 1].elapsed != null) ? g[i].elapsed - g[i - 1].elapsed : (g[i].t - g[i - 1].t) / 1000;
+      if (dt > 0 && dt <= 10) { time += dt; dist += Math.max(0, (g[i].dist || 0) - (g[i - 1].dist || 0)); }
+    }
+  }
+  const hr = acmpHr(s, g, sl.a, sl.b);
+  return { time, dist, pace: (dist > 5 && time > 0) ? time / dist * 500 : null, rate: acmpMean(R.map(x => x.rate)),
+    hrAvg: hr.avg, hrMax: hr.max, dps: acmpMean(R.map(x => x.dps)), watts: erg ? acmpMean(g.map(x => x.powerW)) : null,
+    strokes: R.length, erg };
+}
+/* Mean stroke curve: the accel curve on the water (each as long as its stroke, in
+   seconds), the PM5 force curve on the erg (from 0, like everywhere else). */
+function acmpCurve(g, erg) {
+  const cs = []; let df = 0, dfN = 0, pr = 0, prN = 0;
+  g.forEach((o, k) => {
+    if (!acmpIsRow(o)) return;
+    let c = null;
+    if (erg) {
+      const f = o.forceCurve; if (Array.isArray(f) && f.length > 1) {
+        c = [0]; for (let i = 0; i < ACMP_ERG_PTS; i++) { const p = i / (ACMP_ERG_PTS - 1) * (f.length - 1), a = Math.floor(p), b = Math.min(f.length - 1, a + 1); c.push(f[a] * (1 - (p - a)) + f[b] * (p - a)); }
+      }
+    } else if (Array.isArray(o.curve) && o.curve.length === AC_WATER_PTS) c = o.curve;
+    if (!c) return;
+    cs.push(c);
+    if (!erg && o.curveDriveFrac != null) { df += o.curveDriveFrac; dfN++; }
+    if (!erg) { const nx = g[k + 1], gp = nx && nx.t > o.t ? (nx.t - o.t) / 1000 : 0; const p = 60 / o.rate || (gp > 1 && gp < 6 ? gp : 0); if (p) { pr += p; prN++; } }
+  });
+  if (cs.length < 2) return null;
+  const n = cs[0].length, out = new Array(n).fill(0);
+  cs.forEach(c => { for (let i = 0; i < n; i++) out[i] += c[i]; });
+  for (let i = 0; i < n; i++) out[i] /= cs.length;
+  return { data: out, driveFrac: dfN ? df / dfN : null, n: cs.length, per: prN ? pr / prN : null };
+}
+/* One row per athlete for the chosen piece */
+function acmpRows(list, sel) {
+  return list.map((e, i) => {
+    const sl = acmpSlice(e.s, sel);
+    if (!sl || !sl.strokes.length) return { name: e.name, col: e.col, none: true, erg: acmpIsErg(e.s) };
+    return Object.assign({ name: e.name, col: e.col }, acmpStats(e.s, sl), { curve: acmpCurve(sl.strokes, acmpIsErg(e.s)) });
+  });
+}
+/* Clock span across the squad, for the time window */
+function acmpSpan(list) {
+  let a = Infinity, b = 0;
+  list.forEach(e => { const st = (e.s && e.s.strokes) || []; if (st.length) { a = Math.min(a, st[0].t); b = Math.max(b, st[st.length - 1].t); } });
+  return b > a ? { a, b } : null;
+}
+function acmpFmt(sec, dp) {
+  if (sec == null || isNaN(sec)) return '\u2014';
+  const neg = sec < 0; sec = Math.abs(sec);
+  let m = Math.floor(sec / 60), r = sec - m * 60;
+  r = dp ? +r.toFixed(1) : Math.round(r); if (r >= 60) { m++; r -= 60; }
+  return (neg ? '-' : '') + m + ':' + (r < 10 ? '0' : '') + (dp ? r.toFixed(1) : r);
+}
+function acmpClock(ms) { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+function acmpEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+/* The table. th/td are the style strings for each app. */
+function acmpTableHtml(rows, th, td) {
+  const ok = rows.filter(r => !r.none && r.pace), best = ok.length ? Math.min(...ok.map(r => r.pace)) : null;
+  const anyErg = rows.some(r => r.erg), anyHr = rows.some(r => r.hrAvg);
+  const sorted = rows.slice().sort((x, y) => (x.none ? 1 : 0) - (y.none ? 1 : 0) || (x.pace || 1e9) - (y.pace || 1e9));
+  const c = (v) => '<td style="' + td + '">' + v + '</td>';
+  const f1 = v => v == null ? '\u2014' : (+v).toFixed(1), f0 = v => v == null ? '\u2014' : Math.round(v), f2 = v => v == null ? '\u2014' : (+v).toFixed(2);
+  let h = '<table style="width:100%;border-collapse:collapse;"><tr>' + ['Athlete', 'Time', 'Dist', 'Pace', '+/-', 'Rate', 'HR', 'Max', 'DPS'].concat(anyErg ? ['W'] : []).filter(k => anyHr || (k !== 'HR' && k !== 'Max')).map(k => '<th style="' + th + (k === 'Athlete' ? 'text-align:left;' : '') + '">' + k + '</th>').join('') + '</tr>';
+  sorted.forEach(r => {
+    const nm = '<td style="' + td + 'text-align:left;white-space:nowrap;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + r.col + ';margin-right:6px;vertical-align:middle;"></span>' + acmpEsc(r.name) + '</td>';
+    if (r.none) { h += '<tr>' + nm + '<td style="' + td + 'text-align:left;" colspan="9">not in this piece</td></tr>'; return; }
+    h += '<tr>' + nm + c(acmpFmt(r.time, r.erg)) + c(f0(r.dist)) + c('<b>' + acmpFmt(r.pace, true) + '</b>') +
+      c(best && r.pace ? (r.pace - best < 0.05 ? '\u2014' : '+' + (r.pace - best).toFixed(1)) : '\u2014') + c(f1(r.rate)) +
+      (anyHr ? c(f0(r.hrAvg)) + c(f0(r.hrMax)) : '') + c(f2(r.dps)) + (anyErg ? c(f0(r.watts)) : '') + '</tr>';
+  });
+  return h + '</table>';
+}
+/* The curve chart. Theme: {bg, grid, zero, text} */
+function acmpDrawCurves(canvas, rows, erg, th, H) {
+  const W = canvas.parentElement.clientWidth; if (!W) return;
+  H = H || 240;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const S = rows.filter(r => r.curve && !r.hide);
+  ctx.font = '12px -apple-system,Roboto,sans-serif';
+  if (!S.length) { ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.fillText('No stroke curves in this piece', W / 2, H / 2); return; }
+  const tSc = !erg && S.every(r => r.curve.per > 0), tMax = tSc ? Math.max(...S.map(r => r.curve.per)) : 0;
+  const padT = 18, padB = tSc ? 20 : 10, padH = 8;
+  let lo = 0, hi = 0; S.forEach(r => r.curve.data.forEach(v => { if (v < lo) lo = v; if (v > hi) hi = v; }));
+  const yp = Math.max((hi - lo) * 0.08, 0.1); lo -= yp; hi += yp;
+  const sy = v => padT + (1 - (v - lo) / ((hi - lo) || 1)) * (H - padT - padB);
+  ctx.strokeStyle = th.grid; ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { const y = H * i / 4; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  const y0 = Math.max(padT, Math.min(H - padB, sy(0)));
+  ctx.strokeStyle = th.zero; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(padH, y0); ctx.lineTo(W - padH, y0); ctx.stroke();
+  ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.font = '11px -apple-system,Roboto,sans-serif';
+  if (tSc) for (let t = 0; t <= tMax + 1e-6; t += 0.5) { const x = padH + (t / tMax) * (W - padH * 2); ctx.fillText(t.toFixed(1) + 's', Math.max(padH + 12, Math.min(W - padH - 12, x)), H - 5); }
+  S.forEach(r => {
+    const c = r.curve, n = c.data.length, span = tSc ? c.per / tMax : 1, sx = i => padH + (i / (n - 1)) * span * (W - padH * 2);
+    if (c.driveFrac > 0 && c.driveFrac < 1) {
+      const x = sx(Math.round(c.driveFrac * (n - 1)));
+      ctx.save(); ctx.setLineDash([3, 5]); ctx.strokeStyle = r.col; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke(); ctx.restore();
+    }
+    ctx.beginPath(); c.data.forEach((v, i) => { const x = sx(i), y = sy(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = r.col; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke();
+  });
+  ctx.fillStyle = th.text; ctx.textAlign = 'left'; ctx.font = '11px -apple-system,Roboto,sans-serif';
+  ctx.fillText(erg ? 'Force (N) over the drive' : 'Boat accel (m/s\u00b2), catch to catch', padH, 12);
+}
+/* The compare screen inside host. list = [{name, s, col}]. T = theme:
+   {text, sub, card, border, grid, zero, inBg, inText, accent, th, td, chartH} */
+function acmpMount(host, list, T) {
+  list.forEach((e, i) => { e.col = e.col || ACMP_COLS[i % ACMP_COLS.length]; });
+  const keys = acmpPieceKeys(list), span = acmpSpan(list), hasWork = keys.some(k => k.key[0] === 'R');
+  const st = { sel: keys.length ? { mode: 'piece', key: keys[0].key } : (span ? { mode: 'win', a: span.a, b: span.b } : null), hide: {} };
+  const inS = 'font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;border:1px solid ' + T.border + ';background:' + T.inBg + ';color:' + T.inText + ';';
+  const opts = keys.map(k => '<option value="' + k.key + '">' + acmpEsc(k.label) + '</option>').join('') +
+    (hasWork ? '<option value="_work">All work</option>' : '') + (span ? '<option value="_win">Time window</option>' : '');
+  host.innerHTML =
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
+    '<span style="font-weight:700;color:' + T.text + ';">Piece</span><select class="ac-sel" style="' + inS + 'flex:1;min-width:140px;">' + opts + '</select></div>' +
+    '<div class="ac-win" style="display:none;margin-bottom:8px;color:' + T.text + ';">' +
+    '<div style="display:flex;justify-content:space-between;font-weight:700;"><span class="ac-wa"></span><span class="ac-wl"></span><span class="ac-wb"></span></div>' +
+    '<input class="ac-ra" type="range" min="0" max="1000" value="0" style="width:100%;accent-color:' + T.accent + ';">' +
+    '<input class="ac-rb" type="range" min="0" max="1000" value="1000" style="width:100%;accent-color:' + T.accent + ';"></div>' +
+    '<div class="ac-leg" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>' +
+    '<div class="ac-charts"></div>' +
+    '<div class="ac-tbl" style="overflow-x:auto;margin-top:10px;background:' + T.card + ';border:1px solid ' + T.border + ';border-radius:8px;padding:4px;"></div>';
+  const $ = c => host.querySelector(c);
+  if (!st.sel) { $('.ac-tbl').innerHTML = '<div style="padding:12px;color:' + T.text + ';">No strokes in these sessions.</div>'; return; }
+  const sel = $('.ac-sel'), ra = $('.ac-ra'), rb = $('.ac-rb');
+  const winMs = () => { const a = span.a + (span.b - span.a) * (+ra.value / 1000), b = span.a + (span.b - span.a) * (+rb.value / 1000); return [Math.min(a, b), Math.max(a, b)]; };
+  function paint() {
+    if (st.sel.mode === 'win') {
+      const [a, b] = winMs(); st.sel.a = a; st.sel.b = b;
+      $('.ac-wa').textContent = acmpClock(a); $('.ac-wb').textContent = acmpClock(b); $('.ac-wl').textContent = acmpFmt((b - a) / 1000);
+    }
+    const rows = acmpRows(list, st.sel); rows.forEach(r => { r.hide = !!st.hide[r.name + r.col]; });
+    $('.ac-leg').innerHTML = rows.map((r, i) => '<button data-i="' + i + '" style="font:inherit;font-size:14px;font-weight:700;padding:6px 10px;border-radius:16px;cursor:pointer;border:2px solid ' + r.col + ';background:' + (r.hide ? 'transparent' : r.col) + ';color:' + (r.hide ? T.text : '#fff') + ';">' + acmpEsc(r.name) + '</button>').join('');
+    $('.ac-leg').querySelectorAll('button').forEach(b => b.onclick = () => { const r = rows[+b.dataset.i]; st.hide[r.name + r.col] = !st.hide[r.name + r.col]; paint(); });
+    const ch = $('.ac-charts'); ch.innerHTML = '';
+    [false, true].forEach(erg => {
+      const R = rows.filter(r => !r.none && !!r.erg === erg); if (!R.length) return;
+      const box = document.createElement('div'); box.style.cssText = 'background:' + T.card + ';border:1px solid ' + T.border + ';border-radius:8px;padding:6px;margin-bottom:8px;';
+      const cv = document.createElement('canvas'); cv.style.display = 'block'; box.appendChild(cv); ch.appendChild(box);
+      acmpDrawCurves(cv, R, erg, T, T.chartH);
+    });
+    $('.ac-tbl').innerHTML = acmpTableHtml(rows.filter(r => !r.hide), T.th, T.td);
+  }
+  sel.onchange = () => {
+    const v = sel.value;
+    st.sel = v === '_win' ? { mode: 'win' } : v === '_work' ? { mode: 'work' } : { mode: 'piece', key: v };
+    $('.ac-win').style.display = v === '_win' ? '' : 'none';
+    paint();
+  };
+  ra.oninput = rb.oninput = paint;
+  if (st.sel.mode === 'win') { sel.value = '_win'; $('.ac-win').style.display = ''; }
+  paint();
+  host._acRepaint = paint;
+}
+/* 28 Dec: the compare inside the squad session view. Fetches each athlete's
+   session once, then the shared compare screen above draws it. */
+async function coachCompareView(file,panel,body,btn){
+  const roster=(file.roster||[]).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  if(!roster.length){ toast('No athletes in this file'); return; }
+  panel.style.width='min(96vw,980px)';
+  let cmp=panel.querySelector('._ac_host');
+  if(!cmp){ cmp=document.createElement('div'); cmp.className='_ac_host'; cmp.style.cssText='padding:10px 16px 18px;'; panel.appendChild(cmp); }
+  body.style.display='none'; btn.style.display='none';
+  const back='<button class="_ac_back" style="background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px;">\u2190 Athletes</button>';
+  const wireBack=()=>{ const b=cmp.querySelector('._ac_back'); if(b) b.onclick=()=>{ cmp.remove(); body.style.display=''; btn.style.display=''; panel.style.width='min(96vw,760px)'; }; };
+  if(!file.__acList){
+    const list=[]; let fail=0;
+    for(let i=0;i<roster.length;i++){
+      cmp.innerHTML=back+'<div style="padding:20px;text-align:center;color:var(--text);">Loading '+(i+1)+' of '+roster.length+'\u2026</div>'; wireBack();
+      try{ const s=await coachFetchAthlete(file,roster[i]); if(s&&Array.isArray(s.strokes)&&s.strokes.length) list.push({name:roster[i].name||'Rower',s}); else fail++; }
+      catch{ fail++; }
+      if(!cmp.isConnected) return;
+    }
+    file.__acList=list; file.__acFail=fail;
+  }
+  const list=file.__acList;
+  cmp.innerHTML=back+(file.__acFail?'<div style="color:var(--text);font-size:12px;margin-bottom:8px;">'+file.__acFail+' athlete'+(file.__acFail===1?'':'s')+' had no session in the squad cloud.</div>':'')+'<div class="_ac_in"></div>';
+  wireBack();
+  if(!list.length){ cmp.querySelector('._ac_in').innerHTML='<div style="padding:16px;color:var(--text);">No athlete sessions could be loaded.</div>'; return; }
+  const cs=getComputedStyle(panel), v=k=>cs.getPropertyValue(k).trim();   /* the panel's own theme */
+  const T={text:v('--text')||'#dce8fa',card:v('--s2')||'#0d1e38',border:v('--border')||'#173358',grid:'rgba(128,128,128,.18)',zero:v('--text')||'#dce8fa',
+    inBg:v('--s2')||'#0d1e38',inText:v('--text')||'#dce8fa',accent:v('--b')||'#0a84ff',chartH:300,
+    th:'padding:7px 8px;font-size:12px;font-weight:700;color:'+(v('--text')||'#000')+';text-align:right;border-bottom:1px solid '+(v('--border')||'#ccc')+';',
+    td:'padding:7px 8px;font-size:13px;color:'+(v('--text')||'#000')+';text-align:right;border-bottom:1px solid '+(v('--border')||'#ccc')+';'};
+  acmpMount(cmp.querySelector('._ac_in'),list,T);
+}
 function coachIntervalTable(sn){
   const erg=sn.mode==='erg';
   const f=v=>(v==null?'\u2014':(erg?fmtPace(v):fmtTime(v)));
@@ -9735,7 +10000,11 @@ function showCoachSessionView(file,fileId){
   expBtn.textContent='\u2913 Export laps';
   expBtn.style.cssText='background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:7px 12px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0;';
   expBtn.onclick=()=>coachExportMenu(file);
-  hdr.appendChild(expBtn); hdr.appendChild(allBtn); hdr.appendChild(close);
+  /* 28 Dec: every athlete over the same piece: curves, pace, rate, HR */
+  const cmpBtn=document.createElement('button');
+  cmpBtn.textContent='Compare athletes';
+  cmpBtn.style.cssText='background:var(--b);border:1px solid var(--b);color:#fff;border-radius:6px;padding:7px 12px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0;';
+  hdr.appendChild(expBtn); hdr.appendChild(cmpBtn); hdr.appendChild(allBtn); hdr.appendChild(close);
   panel.appendChild(hdr);
   const body=document.createElement('div');
   body.style.cssText='padding:8px 16px 18px;';
@@ -9778,6 +10047,7 @@ function showCoachSessionView(file,fileId){
     body.appendChild(blk);
   });
   panel.appendChild(body);
+  cmpBtn.onclick=()=>coachCompareView(file,panel,body,cmpBtn);
   overlay.appendChild(panel);
   overlay.onclick=e=>{ if(e.target===overlay) overlay.remove(); };
   document.body.appendChild(overlay);
