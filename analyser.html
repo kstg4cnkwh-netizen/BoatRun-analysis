@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261230_153">
+<meta name="br-build" content="Analyser_261230_154">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17517,7 +17517,7 @@ function trPerWireSS(el, done) {
    Heart rate: 40-230 bpm, and a sample that jumps 25+ bpm from the last good one within
    5 s is a dropout or a glitch and is skipped. Gaps are never filled.
    Drift % = (P1/HR1 - P2/HR2) / (P1/HR1) x 100 over two halves of equal time. */
-const HD_WARM_S = 600, HD_MIN_S = 1800, HD_GAP_S = 15, HD_STEADY = 0.9, HD_BAND = 0.1, HD_HR_COV = 0.95, HD_COOL = 0.85;
+const HD_WARM_S = 600, HD_MIN_S = 1800, HD_MIN_TOL_S = 30, HD_GAP_S = 15, HD_STEADY = 0.9, HD_BAND = 0.1, HD_HR_COV = 0.95, HD_COOL = 0.85;
 function hrDrift(conv) {
   const sum = (conv && conv.sum) || {};
   if (sum.session_mode !== 'erg') return null;
@@ -17530,16 +17530,18 @@ function hrDrift(conv) {
   if (hr.length < 30) return no('No heart rate recorded');
   const E = sum.erg || {};
   if (Array.isArray(E.intervals) && E.intervals.some(r => (r.restTime || 0) > 0 || (r.restDist || 0) > 0)) return no('Intervals with rests');
-  const t0 = st[0].t, tEnd = st[st.length - 1].t, a = t0 + HD_WARM_S * 1000;
-  if ((tEnd - a) / 1000 < HD_MIN_S) return no('Too short: needs 30 min after the first 10 min warm-up');
+  /* 30 Dec: the length runs to the PM5's finish (a 40:00 piece's last stroke is at 39:58), with 30 s to spare */
+  const t0 = st[0].t, lastT = st[st.length - 1].t, pmS = +E.machineElapsed || +sum.duration_s || 0;
+  const tEnd = Math.max(lastT, Math.min(t0 + pmS * 1000, lastT + HD_GAP_S * 1000)), a = t0 + HD_WARM_S * 1000;
+  if ((tEnd - a) / 1000 < HD_MIN_S - HD_MIN_TOL_S) return no('Too short: needs 30 min after the first 10 min warm-up');
   /* whole minutes from the end of the warm-up */
-  const nMin = Math.floor((tEnd - a) / 60000), mins = [];
+  const nMin = Math.max(1, Math.round((tEnd - a) / 60000)), mins = [];
   for (let k = 0; k < nMin; k++) { const s0 = a + k * 60000, s1 = s0 + 60000, w = pw.filter(s => s.t >= s0 && s.t < s1).map(s => s.w); mins.push(w.length ? w.reduce((x, y) => x + y, 0) / w.length : 0); }
   const med = mins.slice().sort((x, y) => x - y)[Math.floor(mins.length / 2)];
   let m = mins.length; while (m > 0 && mins[m - 1] < med * HD_COOL) m--;
   const cool = m < mins.length;
   const b = cool ? a + m * 60000 : tEnd;
-  if ((b - a) / 1000 < HD_MIN_S) return no(cool ? 'Too short once the cool-down is left out' : 'Too short: needs 30 min after the first 10 min warm-up');
+  if ((b - a) / 1000 < HD_MIN_S - HD_MIN_TOL_S) return no(cool ? 'Too short once the cool-down is left out' : 'Too short: needs 30 min after the first 10 min warm-up');
   const seg = st.filter(s => s.t >= a && s.t <= b);
   for (let i = 1; i < seg.length; i++) if (seg[i].t - seg[i - 1].t > HD_GAP_S * 1000) return no('Has a rest or stop (' + Math.round((seg[i].t - seg[i - 1].t) / 1000) + ' s with no strokes)');
   if (seg.length && (seg[0].t - a > HD_GAP_S * 1000 || b - seg[seg.length - 1].t > HD_GAP_S * 1000)) return no('Has a rest or stop');
