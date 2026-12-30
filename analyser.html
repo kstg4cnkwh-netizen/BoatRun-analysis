@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="color-scheme" content="light dark"/>
-<meta name="br-build" content="Analyser_261228_152">
+<meta name="br-build" content="Analyser_261230_153">
 <title>BoatRun Analyser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -10647,7 +10647,8 @@ function buildCards(sum) {
     card('cw c-fdist','Distance',distDisp,distLbl,null,'Total distance travelled (GPS), in km or mi based on units setting.')+
     card('cw c-fdur','Duration',dur,ST.length+' strokes',null,'Total elapsed time of the session.')+
     (()=>{try{const sd=SESSIONS[activeSessionIdx]&&SESSIONS[activeSessionIdx].d,ws=windSummary(sd);if(!ws)return '';return card('cw c-fwind','Wind',windFmt(ws.ws),windDirName(ws.wd)+(ws.man?' \u00b7 set':(ws.g!=null?' \u00b7 gust '+windFmt(ws.g):'')),null,ws.man?'Wind set by hand for this session (on the water).':'Open-Meteo wind at 10 m, session average, from the direction shown. Used for the tide/current fit and Corrected values.');}catch(e){return '';}})()+
-    (()=>{try{return tlCardHtml();}catch(e){return '';}})();
+    (()=>{try{return tlCardHtml();}catch(e){return '';}})()+
+    (()=>{try{return hdCardHtml();}catch(e){return '';}})();   /* 30 Dec: HR Drift, erg only, free */
   let html=METRIC_DEFS.map(m=>(hid[m.k]||!CARD_BUILDERS[m.k]||(!anFull()&&!AN_BASIC_KEYS.includes(m.k)))?'':CARD_BUILDERS[m.k]()).join('');   // 21 Dec: Basic = Basic metrics
   {const fx=document.getElementById('cards-fixed');if(fx)fx.innerHTML=fixedHtml;else html=fixedHtml+html;}
   document.getElementById('cards').innerHTML=html;
@@ -17508,7 +17509,113 @@ function trPerWireSS(el, done) {
 /* ══ 4 Dec: ERG TRENDS - erg sessions over time, grouped with similar ones (test pieces, the same interval
    pattern, steady rows by length). Pace, watts, watts per kg (weight from the session or the daily check-in),
    rate, heart rate, watts per heartbeat, drag factor, and watts at the same stroke rate. ══ */
+/* 30 Dec: HEART RATE DRIFT, steady erg rows only. Power is the PM5's own number per
+   stroke, never smoothed. First 10 min left out (warm-up), and a cool-down at the end
+   when the last minutes clearly drop in power (under 85% of the steady part). Needs 30+
+   min left with no stop (no 15 s gap between strokes) and no PM5 rest, 90%+ of whole
+   minutes within 10% of the average power, and heart rate for 95%+ of the time.
+   Heart rate: 40-230 bpm, and a sample that jumps 25+ bpm from the last good one within
+   5 s is a dropout or a glitch and is skipped. Gaps are never filled.
+   Drift % = (P1/HR1 - P2/HR2) / (P1/HR1) x 100 over two halves of equal time. */
+const HD_WARM_S = 600, HD_MIN_S = 1800, HD_GAP_S = 15, HD_STEADY = 0.9, HD_BAND = 0.1, HD_HR_COV = 0.95, HD_COOL = 0.85;
+function hrDrift(conv) {
+  const sum = (conv && conv.sum) || {};
+  if (sum.session_mode !== 'erg') return null;
+  const no = why => ({ ok: false, why });
+  const st = (conv.strokes || []).filter(s => s && isFinite(+s.ms)).map(s => ({ t: +s.ms, w: +s.watts, r: +s.rate })).sort((a, b) => a.t - b.t);
+  const pw = st.filter(s => s.w > 0 && s.w < 2000);
+  if (pw.length < 30) return no('No power from the PM5');
+  let hr = (conv.hr || []).map(h => ({ t: h.ts != null ? Date.parse(h.ts) : +h.t, b: +h.bpm })).filter(h => isFinite(h.t) && h.b >= 40 && h.b <= 230).sort((a, b) => a.t - b.t);
+  { const g = []; for (const h of hr) { const p = g[g.length - 1]; if (p && h.t - p.t < 5000 && Math.abs(h.b - p.b) >= 25) continue; g.push(h); } hr = g; }
+  if (hr.length < 30) return no('No heart rate recorded');
+  const E = sum.erg || {};
+  if (Array.isArray(E.intervals) && E.intervals.some(r => (r.restTime || 0) > 0 || (r.restDist || 0) > 0)) return no('Intervals with rests');
+  const t0 = st[0].t, tEnd = st[st.length - 1].t, a = t0 + HD_WARM_S * 1000;
+  if ((tEnd - a) / 1000 < HD_MIN_S) return no('Too short: needs 30 min after the first 10 min warm-up');
+  /* whole minutes from the end of the warm-up */
+  const nMin = Math.floor((tEnd - a) / 60000), mins = [];
+  for (let k = 0; k < nMin; k++) { const s0 = a + k * 60000, s1 = s0 + 60000, w = pw.filter(s => s.t >= s0 && s.t < s1).map(s => s.w); mins.push(w.length ? w.reduce((x, y) => x + y, 0) / w.length : 0); }
+  const med = mins.slice().sort((x, y) => x - y)[Math.floor(mins.length / 2)];
+  let m = mins.length; while (m > 0 && mins[m - 1] < med * HD_COOL) m--;
+  const cool = m < mins.length;
+  const b = cool ? a + m * 60000 : tEnd;
+  if ((b - a) / 1000 < HD_MIN_S) return no(cool ? 'Too short once the cool-down is left out' : 'Too short: needs 30 min after the first 10 min warm-up');
+  const seg = st.filter(s => s.t >= a && s.t <= b);
+  for (let i = 1; i < seg.length; i++) if (seg[i].t - seg[i - 1].t > HD_GAP_S * 1000) return no('Has a rest or stop (' + Math.round((seg[i].t - seg[i - 1].t) / 1000) + ' s with no strokes)');
+  if (seg.length && (seg[0].t - a > HD_GAP_S * 1000 || b - seg[seg.length - 1].t > HD_GAP_S * 1000)) return no('Has a rest or stop');
+  const M = mins.slice(0, m), avg = M.reduce((x, y) => x + y, 0) / M.length;
+  const inBand = M.filter(v => Math.abs(v - avg) <= avg * HD_BAND).length / M.length;
+  if (inBand < HD_STEADY) return no('Not steady enough (' + Math.round(inBand * 100) + '% of minutes within 10% of the average power, needs 90%)');
+  /* heart rate cover: each second counts when a good sample is within 5 s */
+  let cov = 0, j = 0; const nS = Math.floor((b - a) / 1000);
+  for (let s = 0; s < nS; s++) { const t = a + s * 1000; while (j < hr.length - 1 && hr[j + 1].t <= t) j++; const d = Math.min(Math.abs(hr[j].t - t), j + 1 < hr.length ? Math.abs(hr[j + 1].t - t) : 1e12); if (d <= 5000) cov++; }
+  if (cov / nS < HD_HR_COV) return no('Heart rate missing for ' + Math.round((1 - cov / nS) * 100) + '% of the steady part (needs 95% cover)');
+  const mid = (a + b) / 2, mean = v => v.reduce((x, y) => x + y, 0) / v.length;
+  const half = (x, y) => { const w = pw.filter(s => s.t >= x && s.t < y).map(s => s.w), h = hr.filter(s => s.t >= x && s.t < y).map(s => s.b), r = st.filter(s => s.t >= x && s.t < y && s.r > 8 && s.r < 70).map(s => s.r); return { w: mean(w), hr: mean(h), r: r.length ? mean(r) : null }; };
+  const h1 = half(a, mid), h2 = half(mid, b + 1);
+  const e1 = h1.w / h1.hr, e2 = h2.w / h2.hr, drift = (e1 - e2) / e1 * 100;
+  const all = half(a, b + 1);
+  return { ok: true, drift: Math.round(drift * 10) / 10, h1, h2, from: (a - t0) / 1000, to: (b - t0) / 1000, dur: (b - a) / 1000, w: all.w, r: all.r, cool };
+}
+const HD_INFO = 'How much your heart rate climbed for the same power. Under about 5% is typical of a comfortable steady row. Heat, tiredness and harder rows raise it.';
+const HD_HOW = 'Steady erg rows of 30 min or more only, leaving out the first 10 min and a cool-down. The steady part is split into two halves of equal time, and power \u00f7 heart rate in the second half is compared with the first.';
+function hdCardHtml() {
+  let r = null; try { r = hrDrift({ sum: _lastSum, strokes: ST, hr: HR }); } catch (e) { r = null; }
+  if (!r) return '';
+  const lbl = 'HR Drift' + ib(HD_INFO + '\n' + (r.ok ? HD_HOW : '<b>No number for this session: ' + _secEsc(r.why) + '.</b>\n' + HD_HOW));
+  if (!r.ok) return '<div class="card cw c-fhd" id="card-hd" title="HR Drift: ' + _secEsc(r.why) + '"><div class="lbl">' + lbl + '</div><div class="val">\u2014</div><div class="sub">' + _secEsc(r.why.split(/ for | \(|:/)[0]) + '</div></div>';
+  return '<div class="card cw c-fhd clickable" id="card-hd" onclick="if(!event.target.closest(\'.ib\'))hdShowDetail()" title="Tap for each half"><div class="lbl">' + lbl + '</div><div class="val">' + (r.drift > 0 ? '+' : '') + r.drift.toFixed(1) + '%</div><div class="sub">' + (r.drift < 5 ? 'Steady' : 'Heart rate climbed') + '</div></div>';
+}
+window.hdShowDetail = function () {
+  let r = null; try { r = hrDrift({ sum: _lastSum, strokes: ST, hr: HR }); } catch (e) {}
+  if (!r || !r.ok) return;
+  document.getElementById('_hd_modal')?.remove();
+  const ov = document.createElement('div'); ov.id = '_hd_modal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
+  const mm = s => fmtTime(Math.round(s)), th = 'padding:6px 10px;text-align:right;font-size:11px;font-weight:700;border-bottom:2px solid var(--border);', td = 'padding:6px 10px;text-align:right;font-size:14px;border-bottom:1px solid var(--border);';
+  const mid = (r.from + r.to) / 2, row = (n, h, a, b) => '<tr><td style="' + td + 'text-align:left;">' + n + '<div style="font-size:11px;">' + mm(a) + ' to ' + mm(b) + '</div></td><td style="' + td + '">' + Math.round(h.w) + ' W</td><td style="' + td + '">' + Math.round(h.hr) + ' bpm</td><td style="' + td + '">' + (h.w / h.hr).toFixed(2) + '</td></tr>';
+  ov.innerHTML = '<div style="background:var(--s1);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:460px;width:100%;padding:16px 18px;">'
+    + '<div style="display:flex;align-items:center;margin-bottom:8px;"><div style="font-size:15px;font-weight:700;">HR Drift ' + (r.drift > 0 ? '+' : '') + r.drift.toFixed(1) + '% \u00b7 ' + (r.drift < 5 ? 'Steady' : 'Heart rate climbed') + '</div><button id="_hd_x" class="filt-chip" style="margin-left:auto;text-transform:none;">Close</button></div>'
+    + '<table style="width:100%;border-collapse:collapse;"><tr><th style="' + th + 'text-align:left;">Half</th><th style="' + th + '">Avg power</th><th style="' + th + '">Avg HR</th><th style="' + th + '">W per beat</th></tr>'
+    + row('First half', r.h1, r.from, mid) + row('Second half', r.h2, mid, r.to) + '</table>'
+    + '<div style="font-size:12px;line-height:1.45;margin-top:10px;">Steady part used: ' + mm(r.from) + ' to ' + mm(r.to) + ' (' + mm(r.dur) + ')' + (r.cool ? ', cool-down left out' : '') + '. Power is what the PM5 reported.</div>'
+    + '<div style="font-size:12px;line-height:1.45;margin-top:6px;">' + HD_INFO + '</div></div>';
+  document.body.appendChild(ov);
+  const close = () => ov.remove(); ov.onclick = e => { if (e.target === ov) close(); }; ov.querySelector('#_hd_x').onclick = close;
+};
+/* 30 Dec: Trends (Pro): one point per qualifying steady erg session */
+function ergHdDraw(host, all, rg) {
+  const P = all.filter(e => e && e.hd && e.hd.d != null && e.t && e.t >= rg[0] && e.t < rg[1] && !ergExcl(e.t)).sort((a, b) => a.t - b.t);
+  const nTried = all.filter(e => e && e.hd && e.t >= rg[0] && e.t < rg[1]).length;
+  let h = '<div style="font-size:12px;line-height:1.5;margin:2px 0 8px;"><b>HR Drift</b>: ' + HD_INFO + ' ' + HD_HOW + '</div>';
+  if (!P.length) { host.innerHTML = h + '<div style="padding:24px 4px;font-size:13px;">No steady erg rows with heart rate in this period yet' + (nTried ? ' (' + nTried + ' erg sessions checked, none qualified)' : '') + '. Sessions are analysed in the background.</div>'; return; }
+  host.innerHTML = h + '<div style="position:relative;height:280px;"><canvas id="_ehd_cv" style="position:absolute;inset:0;width:100%;height:100%;"></canvas><div id="_ehd_tip" style="position:absolute;display:none;pointer-events:none;background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.4;color:var(--text);white-space:nowrap;"></div></div>'
+    + '<div style="font-size:11px;margin-top:4px;">' + P.length + ' of ' + nTried + ' erg sessions in this period qualified. Tap a point for the session.</div>';
+  const cv = host.querySelector('#_ehd_cv'), tip = host.querySelector('#_ehd_tip'), wrap = cv.parentElement, dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cs = getComputedStyle(document.body), txt = cs.getPropertyValue('--text') || '#000', bd = cs.getPropertyValue('--border') || '#ccc';
+  const L = 48, R = 20, T = 12, B = 26, pw = W - L - R, ph = H - T - B;
+  let t0 = P[0].t, t1 = P[P.length - 1].t; if (t1 - t0 < 864e5 * 7) { t0 -= 864e5 * 3; t1 += 864e5 * 3; }
+  let v0 = Math.floor(Math.min(0, ...P.map(p => p.hd.d)) - 1), v1 = Math.ceil(Math.max(6, ...P.map(p => p.hd.d)) + 1); { const st = Math.ceil((v1 - v0) / 4); v1 = v0 + st * 4; }
+  const sx = t => L + (t - t0) / (t1 - t0) * pw, sy = v => T + ph - (v - v0) / (v1 - v0) * ph;
+  x.font = '10px -apple-system,sans-serif'; x.fillStyle = txt; x.strokeStyle = bd; x.lineWidth = 1; x.textAlign = 'right'; x.textBaseline = 'middle';
+  for (let i = 0; i <= 4; i++) { const v = v0 + (v1 - v0) * i / 4, y = sy(v); x.beginPath(); x.moveTo(L, y); x.lineTo(L + pw, y); x.stroke(); x.fillText(Math.round(v) + '%', L - 6, y); }
+  x.setLineDash([4, 4]); x.strokeStyle = txt; x.globalAlpha = .5; x.beginPath(); x.moveTo(L, sy(5)); x.lineTo(L + pw, sy(5)); x.stroke(); x.setLineDash([]); x.globalAlpha = 1;
+  x.textAlign = 'left'; x.textBaseline = 'bottom'; x.fillText('5%', L + pw - 18, sy(5) - 2);
+  x.textAlign = 'center'; x.textBaseline = 'top';
+  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4; x.fillText(new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }), sx(t), T + ph + 6); }
+  x.strokeStyle = 'rgba(192,57,43,.55)'; x.lineWidth = 2; x.beginPath(); P.forEach((p, i) => i ? x.lineTo(sx(p.t), sy(p.hd.d)) : x.moveTo(sx(p.t), sy(p.hd.d))); x.stroke();
+  const pts = P.map(p => ({ x: sx(p.t), y: sy(p.hd.d), p }));
+  pts.forEach(q => { x.beginPath(); x.arc(q.x, q.y, 5, 0, Math.PI * 2); x.fillStyle = '#c0392b'; x.fill(); });
+  const show = ev => { const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top; let b = null, bdist = 600; pts.forEach(q => { const d = (q.x - mx) ** 2 + (q.y - my) ** 2; if (d < bdist) { bdist = d; b = q; } });
+    if (!b) { tip.style.display = 'none'; return; } const e = b.p, d = e.hd;
+    tip.innerHTML = '<b>' + new Date(e.t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '</b><br>HR Drift ' + (d.d > 0 ? '+' : '') + d.d.toFixed(1) + '% \u00b7 ' + (d.d < 5 ? 'Steady' : 'Heart rate climbed') + '<br>Steady part ' + fmtTime(d.dur) + ' of ' + fmtTime(e.dur) + '<br>Avg power ' + d.w + ' W \u00b7 rate ' + (d.r != null ? d.r.toFixed(1) + ' spm' : '\u2014');
+    tip.style.display = ''; tip.style.left = Math.max(0, Math.min(W - 200, b.x + 10)) + 'px'; tip.style.top = Math.max(0, b.y - 70) + 'px'; };
+  cv.onpointermove = show; cv.onpointerdown = show; cv.onpointerleave = ev => { if (ev.pointerType === 'mouse') tip.style.display = 'none'; };
+}
 const ERG_TV = 4, ERG_STD_D = [500, 1000, 2000, 5000, 6000, 10000, 21097, 42195], ERG_STD_T = [60, 240, 1200, 1800, 3600];
+/* 30 Dec: HR drift for Trends: {d, w, r, dur} or {x: reason} */
+function ergHdDigest(conv) { try { const r = hrDrift(conv); if (!r) return { x: 'not erg' }; return r.ok ? { d: r.drift, w: Math.round(r.w), r: r.r != null ? +r.r.toFixed(1) : null, dur: Math.round(r.dur) } : { x: r.why }; } catch (e) { return { x: 'error' }; } }
 function ergDigest(conv) {
   const sum = (conv && conv.sum) || {}, E = sum.erg || {}, st = (conv.strokes || []);
   const iv = Array.isArray(E.intervals) ? E.intervals.filter(r => (r.time || 0) > 0 || (r.dist || 0) > 0) : [];
@@ -17540,7 +17647,7 @@ function ergDigest(conv) {
   const watts = avgW || (pace > 0 ? 2.8 / Math.pow(pace / 500, 3) : null);
   return { ev: ERG_TV, kind, lab, t: Date.parse(sum.start_time) || 0, dur: Math.round(wt), dist: Math.round(wd), p: pace ? +pace.toFixed(1) : null, w: watts ? Math.round(watts) : null,
     r: mean(R) ? +mean(R).toFixed(1) : (+sum.avg_rate_spm || null), hr: avgHr ? Math.round(avgHr) : null, df: E.dragFactor != null ? +E.dragFactor : null,
-    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, rs: ergRateDigest(st), ...ergPowerDur(st) };
+    kg: conv.crewKg > 30 ? +conv.crewKg : null, wb, rs: ergRateDigest(st), hd: ergHdDigest(conv), ...ergPowerDur(st) };
 }
 /* 18 Dec: ERG RATE CURVE, per session. Steady strokes only, as on the water: a stretch is 10+
    strokes in a row holding the rate within 1 spm of its average, ended by a rest stroke, a gap
@@ -17725,7 +17832,7 @@ async function showErgTrends(host) {
   let ui = {}; try { ui = JSON.parse(localStorage.getItem('br_ergtr_ui') || '{}') || {}; } catch (e) {}
   if (!trPerOk(ui.p)) ui.p = '1Y';   // 15 Dec: seasons too
   if (!ERG_MET.some(m => m.k === ui.k)) ui.k = 'p';
-  if (ui.v !== 'rs') ui.v = 'pd';   // 15 Dec: Power curve first; 18 Dec: Similar sessions replaced by the rate curve
+  if (ui.v !== 'rs' && ui.v !== 'hd') ui.v = 'pd';   // 15 Dec: Power curve first; 18 Dec: Similar sessions replaced by the rate curve
   const saveUI = () => { try { localStorage.setItem('br_ergtr_ui', JSON.stringify(ui)); } catch (e) {} };
   const rng = () => trPerRange(ui.p), inR = t => { const r = rng(); return t >= r[0] && t < r[1]; };
   const done = () => ergs.filter(x => okE(x.f) && db[x.f.id].e).map(x => db[x.f.id].e);
@@ -17750,13 +17857,14 @@ async function showErgTrends(host) {
   let pts = [];
   function draw() {
     if (!alive()) return; chips();
-    $('_et_view').innerHTML = [['pd', 'Power curve'], ['rs', 'Rate curve']].map(v => '<button class="filt-chip' + (ui.v === v[0] ? ' on' : '') + '" data-v="' + v[0] + '" style="text-transform:none;font-weight:800;">' + v[1] + '</button>').join('');
+    $('_et_view').innerHTML = [['pd', 'Power curve'], ['rs', 'Rate curve'], ['hd', 'HR Drift']].map(v => '<button class="filt-chip' + (ui.v === v[0] ? ' on' : '') + '" data-v="' + v[0] + '" style="text-transform:none;font-weight:800;">' + v[1] + '</button>').join('');
     ov.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { ui.v = b.dataset.v; saveUI(); draw(); });
     const grp = ui.v === 'grp';
     ['_et_kinds', '_et_mets', '_et_bands'].forEach(id => { $(id).style.display = grp ? 'flex' : 'none'; });
     $('_et_grp').style.display = grp ? '' : 'none';
     $('_et_pd').style.display = grp ? 'none' : '';
     if (ui.v === 'rs') { ergRsDraw($('_et_pd'), done(), rng(), ui); return; }   // 18 Dec
+    if (ui.v === 'hd') { ergHdDraw($('_et_pd'), done(), rng()); return; }   // 30 Dec
     if (!grp) { ergPdDraw($('_et_pd'), done().concat(c2PieceDigests()), rng(), ui); return; }
     const M = ERG_MET.find(m => m.k === ui.k), R = rows(), P = R.map(e => ({ e, v: M.f(e, ui.b) })).filter(x => x.v != null && isFinite(x.v));
     const K = kinds().find(x => x.k === ui.g);
@@ -17796,7 +17904,7 @@ async function showErgTrends(host) {
   window.addEventListener('resize', () => { if (alive()) draw(); });
   draw();
   /* analyse erg sessions not done yet, newest first */
-  const needE = f => !okE(f) || !(db[f.id].efail || (db[f.id].e && db[f.id].e.rs));   // 18 Dec: older digests have no rate curve
+  const needE = f => !okE(f) || !(db[f.id].efail || (db[f.id].e && db[f.id].e.rs && db[f.id].e.hd));   // 18 Dec: older digests have no rate curve; 30 Dec: nor HR drift
   const q = ergs.filter(x => needE(x.f)).sort((a, b) => b.ts - a.ts);
   let n = 0;
   for (const w of q) {
@@ -18215,7 +18323,7 @@ async function trBgScan() {
     try { const r = await C2L.tidy(await AnalyserDrive._listFolder(), true); if (r && (r.del || r.move)) c2FixBar(r); } catch (e) {}
     const isE = f => /_ERG(?:_|\.)/.test(f.name || '');
     const need = f => { const d = db[f.id];
-      if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && d.e.rs && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power and rate curves too
+      if (isE(f)) return !((d && d.e && d.e.ev === ERG_TV && d.e.rs && d.e.hd && (!d.sz || !f.size || d.sz === String(f.size))) || (d && d.efail));   // 18 Dec: erg power and rate curves too
       return !(d && d.v === TREND_V && (!d.sz || !f.size || d.sz === String(f.size)) && ((d.rs && d.gx != null) || d.fail || d.erg)); };
     const Q = (files || []).filter(need).sort((a, b) => ts(b.name) - ts(a.name));
     let n = 0;
