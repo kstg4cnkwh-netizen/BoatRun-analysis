@@ -232,6 +232,12 @@ html{scroll-padding-top:76px;}
 <img class="fr w-sm" src="screenshots/watch-integrations.png" alt="Watch &amp; integrations: three status lines, Your watch, and the connection marked BEST FOR GARMIN" loading="lazy"/>
 <p><strong>Pick your watch.</strong> The page puts the best connection for it at the top, marked <strong>BEST FOR</strong> your watch, with the steps. Follow them. Three ticks at the top show what's working: daily check-in, training load from your watch, and where your sessions are sent.</p>
 <p>Apple Health and Health Connect are free. Garmin Connect, Strava, intervals.icu and the Concept2 Logbook need Pro.</p>
+<ul id="connections-new">
+<li><strong>Daily check-in</strong> - resting HR, HRV and sleep are asked for when you open the app, and again every 10 minutes until today's have arrived. The Garmin card can also fill in your <strong>check-in history</strong>, up to 2 years back.</li>
+<li><strong>Concept2 Logbook</strong> - <strong>GET WORKOUTS FROM MY LOGBOOK</strong> brings in your Logbook rows, with their stroke data, as erg sessions.</li>
+<li id="icu-plan"><strong>intervals.icu planned workouts</strong> - rowing workouts on your intervals.icu calendar for today and the next 7 days are read by themselves every time you open BoatRun and kept on the phone, so they open with no signal. On the day, they're offered under <strong>FROM INTERVALS.ICU</strong>. BoatRun only reads your intervals.icu calendar; it never changes it.</li>
+<li><strong>A Garmin activity that overlaps a row you recorded in BoatRun</strong> is left out of the calendar and training load, so the row isn't counted twice.</li>
+</ul>
 <div id="garmin-connect" class="note">
 <p><strong>Seeing a row twice?</strong> Two things are sending it - usually your watch or the Concept2 Logbook as well as BoatRun. Each place should get each row from one source only. Each connection card in the app has an <strong>Avoid double uploads</strong> box with the same steps.</p>
 <div class="tblwrap">
@@ -291,8 +297,10 @@ html{scroll-padding-top:76px;}
 
 <h2>Before you start - the chips</h2>
 <img class="w-lg" src="screenshots/live-chips.png" alt="Pre-start chips at the top of the LIVE screen" loading="lazy"/>
-<p>The chips along the top are things you might want connected: <strong>BOAT</strong> (boat type), <strong>♥ HR</strong> (heart rate strap), <strong>SQUAD</strong>, <strong>WKT</strong> (a workout) and <strong>VIDEO</strong> (the sync code for a camera). <strong>Green</strong> is ready. <strong>Amber</strong> means you used it last time but it isn't ready now - tap it. Grey is off.</p>
+<p>The chips along the top are things you might want connected: <strong>BOAT</strong> (boat type), <strong>♥ HR</strong> (heart rate strap), <strong>SQUAD</strong>, <strong>WKT</strong> (a workout), <strong>VIDEO</strong> (the sync code for a camera) and <strong>TONE</strong> (sound feedback, below). <strong>Green</strong> is ready. <strong>Amber</strong> means you used it last time but it isn't ready now - tap it. Grey is off.</p>
 <p>Heart rate straps (Polar, Garmin, Wahoo and others) pair with the <strong>♥ HR</strong> chip, once, on land. After that they reconnect by themselves. On the erg, pair the strap to the PM5 instead.</p>
+
+<p id="tone"><strong>Sound feedback (test)</strong> - <strong>TONE</strong> plays one tone that follows the boat through the stroke: it drops as the boat checks at the catch and rises as it runs out. Listen for a smooth, even rise. TONE stays in the top bar while you row (above STOP in landscape) so you can turn it on or off at any time. It goes quiet for workout beeps and spoken updates. Set the volume, and preview it, in <strong>SETTINGS → SOUND FEEDBACK</strong>. Rowing and coxing only.</p>
 
 <h2 id="record">Start, lap, finish</h2>
 <ul>
@@ -324,6 +332,7 @@ html{scroll-padding-top:76px;}
 <h1 id="display">6. Tiles and layouts</h1>
 <p class="where">Where: <b>HOME → SETTINGS → Live</b> (and <b>Erg</b>, <b>Map</b>, <b>Curve</b>, <b>Display</b>) - Advanced only</p>
 <p>The quickest way: <strong>tap any tile</strong> on the live screen and pick a metric. To set up a whole grid, open <strong>Live</strong> (or <strong>Erg</strong>), choose a grid size for portrait and landscape, and tap each box. <strong>Map</strong> chooses how the map and tiles share the screen in landscape.</p>
+<p><strong>Total Strokes</strong> and <strong>Lap Strokes</strong> count your strokes for the session and the current lap.</p>
 <p>Two special tiles: <strong>Workout / Sector</strong> shows the workout step, race plan or sector you're racing, and <strong>Navigation</strong> shows your distance to the nearest lane or hazard.</p>
 <p><strong>FOCUS METRICS</strong> (Pro, in Display) puts the two technique numbers that matter most for your boat speed into your last two tiles. The Analyser works them out once you have 3 sessions in that boat type.</p>
 <p><strong>? Metric definitions</strong> in each window explains every tile. See also <a href="#metrics">Metrics</a>.</p>
@@ -348,8 +357,9 @@ html{scroll-padding-top:76px;}
 <p class="where">Where: <b>HOME → WORKOUTS</b>, the <b>WKT</b> chip, or the Analyser</p>
 <p><strong>+ NEW WORKOUT</strong> asks what kind - a distance, a time, intervals, a race plan, a sector, or build your own step by step - and gives you a ready-made workout to adjust. On-water and erg workouts are kept separately. Set an <strong>effort</strong> (1-10) so the calendar knows how hard it is.</p>
 <p>Load one with the <strong>WKT</strong> chip. The step and what's left show across the top. A countdown beeps before each work piece. </p>
-<p id="wkt-targets"><strong>Targets.</strong> In a work step with a rate or pace target, that tile gets a coloured square: <strong>green</strong> on target, <strong>amber</strong> close and <strong>red</strong> off. The target shows under the number (for example <strong>TGT 24</strong>), so there's nothing to remember. It works on all three live screens: the tiles, <strong>CURVE</strong> and <strong>MAP</strong>, as long as the Rate or Pace tile is on that screen. After 5 seconds in the red it beeps: short beeps for rate, long tones for pace, two high = too high or too fast, one low = too low or too slow. Turn the volume up, or switch the beeps off in Settings with <strong>WORKOUT TARGET BEEPS</strong>.</p>
+<p id="wkt-targets"><strong>Targets.</strong> A work step can have a stroke rate, a pace and a heart rate target. Heart rate is a range: tap <strong>HR</strong> and set the low and high numbers. In a work step with a target, that tile gets a coloured square: <strong>green</strong> on target, <strong>amber</strong> close and <strong>red</strong> off. The target shows under the number (for example <strong>TGT 24</strong>), so there's nothing to remember. It works on all three live screens: the tiles, <strong>CURVE</strong> and <strong>MAP</strong>, as long as that tile is on the screen. For heart rate, green is inside the range and amber is within 5 bpm of it. After 5 seconds in the red, rate and pace beep: short beeps for rate, long tones for pace, two high = too high or too fast, one low = too low or too slow. Turn the volume up, or switch the beeps off in Settings with <strong>WORKOUT TARGET BEEPS</strong>.</p>
 <img class="w-lg" src="screenshots/workout-live.png" alt="Live screen with the workout step across the top and the rate tile green on target" loading="lazy"/>
+<p id="wkt-icu"><strong>Workouts from intervals.icu</strong> - if you plan in intervals.icu, today's rowing workouts appear in the same <strong>Suggested workout</strong> pop-up as BoatRun's, under <strong>FROM INTERVALS.ICU</strong>. If you also have one planned in BoatRun, both are listed. <strong>SHOW STEPS</strong> shows what you'll row. Warm-ups, repeats (even repeats inside repeats), cool-downs, and time or distance steps come across with their rate, pace and heart rate targets. Power targets show on the erg; on the water they show as text when the step starts. A step BoatRun can't convert keeps its own words, and you're told before it loads. Pro.</p>
 <p id="race-plans"><strong>Race plans</strong> split a race into pieces, each with a target pace and rate. While racing, the Workout tile shows how many seconds you're ahead or behind the plan.</p>
 <p id="wkt-share"><strong>Share</strong> on a workout's card makes a link anyone can add to their own workouts (making the link needs Pro).</p>
 
@@ -359,7 +369,7 @@ html{scroll-padding-top:76px;}
 <h1 id="calendar">9. Calendar and training load</h1>
 <p class="where">Where: <b>HOME → LOG → CALENDAR</b> and <b>TRAINING LOAD</b>, and the Analyser's <b>Plan &amp; Load</b> tab</p>
 <img class="fr w-sm" src="screenshots/log-calendar.png" alt="Log calendar with sessions and planned workouts" loading="lazy"/>
-<p><strong>Calendar</strong> - every session on its day (blue on-water, red erg). Tap a day to plan a workout, note or race on it (Pro). On the day, the app offers you what's planned. Planning a season is easier in the <a href="#an-season">Analyser</a>.</p>
+<p><strong>Calendar</strong> - every session on its day (blue on-water, red erg). Tap a day to plan a workout, note or race on it (Pro). A race can have its grade and the regatta's website, which then shows on that day. On the day, the app offers you what's planned. Planning a season is easier in the <a href="#an-season">Analyser</a>.</p>
 <p><strong>Follow a squad plan</strong> - calendar <strong>⚙ → FOLLOW A SQUAD PLAN</strong>. Your coach's plan is copied into your calendar. The same ⚙ can also copy everything to your phone's own calendar.</p>
 <h2 id="load">Training load</h2>
 <p>Each session gets a load number on the same scale as Garmin (an easy hour is about 50-70). It comes from your watch if you enter its number, otherwise from heart rate or the effort you give it. After a few watch numbers, BoatRun learns your watch's scale.</p>
@@ -441,7 +451,7 @@ html{scroll-padding-top:76px;}
 <h1 id="squad">14. Squads and coaching</h1>
 <h2>Joining a squad</h2>
 <p>Tap the <strong>SQUAD</strong> chip, enter your coach's code (or <strong>SCAN QR</strong>) and your name, and <strong>CONNECT</strong>. On Pro your coach sees your live numbers, stroke curve and intervals; on Basic, your position only.</p>
-<p>After the row, <strong>HOME → LOG</strong>, then <strong>FILTER SESSIONS → Squad</strong>, lists the squad's sessions. If a squad mate recorded a boat you were in, tap <strong>+ Join …'s crew</strong> on it to add it to your own log. <a id="squad-list"></a></p>
+<p>After the row, <strong>HOME → LOG</strong>, then <strong>FILTER SESSIONS → Squad</strong>, lists the squad's sessions. If a squad mate recorded a boat you were in, tap <strong>+ Join …'s crew</strong> on it to add it to your own log. You can rename a squad session; the new name stays on your phone only. <a id="squad-list"></a></p>
 <p>A squad link uses a lot of battery. If your coach doesn't need you live, don't connect - send the session from the Log afterwards.</p>
 
 <h2 id="coach">Coaching</h2>
@@ -453,7 +463,9 @@ html{scroll-padding-top:76px;}
 <li><strong>LAP ALL BOATS</strong> - starts or splits every boat at once. Its colour and count (for example <strong>LAP READY 4/4</strong>) tell you everyone is ready.</li>
 <li><strong>⋯</strong> - send a workout or template to the squad, or film a clip tagged to a rower.</li>
 <li><strong>INTERVALS</strong> - every rower's interval results.</li>
+<li id="voice-notes"><strong>Voice notes</strong> - tap a boat's <strong>⋯</strong>, then <strong>Voice note</strong>, to record a note about that boat, or use <strong>⋯ → VOICE NOTES</strong> for the whole squad. Notes are kept on the coach's phone to play back after the outing.</li>
 </ul>
+<p id="compare-athletes"><strong>Compare athletes</strong> - open a saved squad session and tap <strong>COMPARE ATHLETES</strong> to see every athlete over the same piece: stroke curves, pace, rate and heart rate. The Analyser has the same.</p>
 <p id="coach-access"><strong>Coach access</strong> - whoever creates a squad owns it and can approve other coaches (in the Analyser). Planning the squad calendar, running a squad erg race and seeing athletes' load need coach access.</p>
 <p>Try the <strong>COACH demo</strong> first to see it with four simulated rowers.</p>
 
@@ -471,7 +483,8 @@ html{scroll-padding-top:76px;}
 <p>Tap a session for its summary, laps, charts and a picture card to share. Along the top: <strong>MAKE VIDEO</strong>, <strong>Share session</strong> (Pro) and <strong>Analyser ↗</strong>. Under the name, <strong>+ RACE</strong> marks it as a race in one tap (🏁 shows on the card and in the races filter); tap again to undo. At the bottom:</p>
 <ul>
 <li><strong>SEND TO</strong> - Drive, your coach (Pro), and whatever you've connected: Strava, intervals.icu, Apple Health or Health Connect, and the Concept2 Logbook for erg sessions. A coloured button means it hasn't gone yet - tap to send. A white button with a green <strong>✓</strong> means it's already there.</li>
-<li><strong>EXPORT A FILE</strong> - <strong>FIT</strong> (best for Garmin and Strava), <strong>TCX</strong> and <strong>JSON</strong> (everything). All exports are free.</li>
+<li><strong>EXPORT A FILE</strong> - <strong>FIT</strong> (best for Garmin and Strava), <strong>TCX</strong> and <strong>JSON</strong> (everything). All exports are free. FIT files carry speed and BoatRun's rowing numbers, and erg sessions are saved as indoor rowing.</li>
+<li id="log-power"><strong>Erg sessions</strong> show a <strong>POWER CURVE</strong>: your best watts for each length of time, against your season, 3, 6 or 12 months, or all-time best. If a session was intervals logged as one piece, <strong>Leave out of power curve and PBs</strong> keeps it out (the Analyser does the same).</li>
 </ul>
 <p>Someone else recorded your boat? Claim it from the squad list, or import their JSON with <strong>＋ Import a session from a file</strong>.</p>
 
@@ -480,6 +493,7 @@ html{scroll-padding-top:76px;}
 <li>Phone full? <strong>SETTINGS → Your data &amp; Drive → STORAGE…</strong> frees the phone copy of old sessions that are safe on Drive. Nothing is deleted - they download again when you open them.</li>
 <li><strong>Deleting a session deletes it everywhere</strong> - phone, Drive and the Analyser. There's no undo.</li>
 <li>Your Drive folder is private: only you and BoatRun can read it. Your squad only gets what you send it.</li>
+<li id="usage-counts"><strong>Usage counts</strong> - BoatRun counts a few first steps (opening the app, starting and finishing your first rows, looking at or buying Pro) under a random number, with no name, location, heart rate or session data, to see what helps people get started. Turn it off in <strong>SETTINGS → Your data &amp; Drive → USAGE COUNTS</strong>.</li>
 </ul>
 
 <hr/>
@@ -516,7 +530,7 @@ html{scroll-padding-top:76px;}
 <tr><th>Tab</th><th>What's in it</th></tr>
 <tr><td id="an-season">Plan &amp; Load</td><td>Your season as weeks building to your A race, training load, and the calendar. Drag workouts onto days. <strong>Fill plan</strong> fills a whole build-up from block templates.</td></tr>
 <tr><td>Sessions</td><td>Every session, your summary and personal bests. Click one to open it.</td></tr>
-<tr><td>Trends</td><td>What makes your boat faster, across all your sessions (Pro).</td></tr>
+<tr><td id="an-trends">Trends</td><td>Across all your sessions (Pro). <strong>On the water</strong>: your rate-speed curve and what makes your boat faster. <strong>Erg</strong>: your power curve and PBs, your watts at each stroke rate, and <a href="#an-hrdrift">HR Drift</a>. Pick a period or a season.</td></tr>
 <tr><td>Navigation</td><td>Sectors, lanes and hazards - drawn on a big satellite map. Club editors manage club lines here.</td></tr>
 </table>
 </div>
@@ -527,7 +541,7 @@ html{scroll-padding-top:76px;}
 <li><strong>Wait for the email</strong> with the download link - minutes for Strava, up to a few days for Garmin. Download the zip; you don't need to unzip it.</li>
 <li>In the Analyser, <strong>Sessions → More → Import history</strong> and choose the zip. It tells you how many rows it found before adding them.</li>
 </ol>
-<p>Rows you already have in BoatRun and other sports are skipped. Single FIT, GPX and TCX files work too.</p>
+<p>Rows you already have in BoatRun and other sports are skipped. Single FIT, GPX and TCX files work too, and so do Concept2 Logbook CSV files.</p>
 <img class="w-lg" src="screenshots/analyser-calendar.png" alt="Analyser Plan &amp; Load calendar" loading="lazy"/>
 
 <h2>In a session</h2>
@@ -536,6 +550,8 @@ html{scroll-padding-top:76px;}
 <li><strong>Stroke chart</strong> - drag across it to select strokes, then <strong>＋ Add to curves</strong>.</li>
 <li><strong>Curve comparison</strong> - up to 8 groups of strokes overlaid, from several sessions with <strong>Compare</strong> (Pro). Build <a href="#templates">stroke templates</a> here.</li>
 <li><strong>Laps, map, sectors and stroke table</strong> - click a lap or sector to select its strokes.</li>
+<li><strong>Erg sessions</strong> show their power curve against your season and all-time bests.</li>
+<li id="an-hrdrift"><strong>HR Drift</strong> (erg) - how much your heart rate climbed for the same power. The first 10 minutes and any cool-down are left out, and the steady part is split into two halves of equal time. Under about 5% reads <strong>Steady</strong>; 5% or more reads <strong>Heart rate climbed</strong>. Heat, tiredness and harder rows raise it. Click the tile for each half's power and heart rate. It needs 30 minutes of steady rowing after the warm-up, with no rests, and heart rate for nearly all of it. If a session doesn't qualify, the <strong>i</strong> says why. Free; the Trends line is Pro.</li>
 </ul>
 <img src="screenshots/analyser-stroke-chart.png" alt="Analyser stroke chart with laps, map and stroke data" loading="lazy"/>
 
@@ -568,6 +584,7 @@ html{scroll-padding-top:76px;}
 <tr><td>🔵 Drive / Recovery Accel</td><td>Peak acceleration in the drive and in the recovery.</td></tr>
 <tr><td>🔵 Impulse</td><td>Total push through the drive. Rising at the same pace means more effort for the same result.</td></tr>
 <tr><td>🟢 Heart rate</td><td>From your strap, coloured by zone. Zones are set in SETTINGS → Heart rate zones.</td></tr>
+<tr><td>🟢 HR Drift</td><td>Erg only, in the Analyser. How much heart rate climbs for the same power over a steady row. See <a href="#an-hrdrift">HR Drift</a>.</td></tr>
 </table>
 </div>
 <p>Stroke metrics come from the phone's accelerometer, so wind and tide don't affect them. Don't compare 🔵 numbers between boat classes.</p>
@@ -602,7 +619,7 @@ html{scroll-padding-top:76px;}
 <p class="qa"><b>Something made in the Analyser isn't on the phone</b> (or the other way round). Same account on both, Drive linked. Reopen the app, or tap Sync now / ↻ Sync with app.</p>
 
 <h2>Plans</h2>
-<p class="qa"><b>Recording stopped at 20 minutes.</b> That's the Basic limit.</p>
+<p class="qa"><b>Recording stopped at 20 minutes.</b> That's the Basic limit. The row so far is saved. <b>KEEP ROWING</b> starts a new session; Pro records the whole row as one.</p>
 <p class="qa"><b>My coach only sees my position.</b> Basic sends position only; Pro sends everything.</p>
 <p class="qa"><b>Saving a video asks for Pro.</b> Anyone can preview; saving needs Pro.</p>
 
@@ -617,6 +634,7 @@ html{scroll-padding-top:76px;}
 <h2>Erg, heart rate and squads</h2>
 <p class="qa"><b>PM5 not found.</b> Wake it first - press a key or take a stroke.</p>
 <p class="qa"><b>Heart rate strap won't connect.</b> Wet the contacts and make sure a watch hasn't already claimed it. On the erg, pair it to the PM5. On Android allow Nearby devices and turn Location on.</p>
+<p class="qa"><b>No intervals.icu workout offered.</b> Check intervals.icu is linked in Watch &amp; integrations (Pro), the workout's sport is Rowing or Virtual Row, and it's planned for today. Open BoatRun with signal once to read the week.</p>
 <p class="qa"><b>Squad erg workout didn't arrive.</b> The erg must be on its main menu.</p>
 <p class="qa"><b>No rowers in Coach.</b> Every phone needs mobile data, and the code must match exactly.</p>
 <p class="qa"><b>Can't plan the squad calendar.</b> You need coach access to that squad - ask its owner in the Analyser.</p>
