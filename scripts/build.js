@@ -4,7 +4,7 @@ const JavaScriptObfuscator = require('javascript-obfuscator');
 
 const OUT_DIR = 'dist';
 /* 6 Dec: CLAUDE.md and .claude are instructions for Claude - never published on the website */
-const SKIP = new Set(['.git', '.github', 'node_modules', 'dist', 'scripts', 'package.json', 'package-lock.json', 'CLAUDE.md', 'CLAUDE.local.md', '.claude']);
+const SKIP = new Set(['.git', '.github', 'node_modules', 'dist', 'scripts', 'package.json', 'package-lock.json', 'CLAUDE.md', 'CLAUDE.local.md', '.claude', 'wrangler.jsonc']);   /* 31 Dec: Cloudflare config not published */
 
 const OBF_OPTIONS = {
   compact: true,
